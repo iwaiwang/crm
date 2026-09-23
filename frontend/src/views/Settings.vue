@@ -615,6 +615,18 @@ const certificateForm = reactive({
   private_key_password: '',
 })
 
+// 按名称去重：模板用 :key="item.name"，重名会产生重复 key 并可能删错行。
+// 旧实现靠加载时的 new Set 达到同样效果，本次在加载与保存两端都保证。
+const dedupeProductsByName = (list) => {
+  const seen = new Set()
+  return (list || []).filter(entry => {
+    const name = (entry?.name || '').trim()
+    if (!name || seen.has(name)) return false
+    seen.add(name)
+    return true
+  })
+}
+
 const newCertificateProduct = ref('')
 
 const addCertificateProduct = () => {
@@ -858,14 +870,14 @@ const loadSettings = async () => {
     try {
       const parsed = JSON.parse(certProductNamesSetting?.value || '[]')
       certificateForm.product_names = Array.isArray(parsed)
-        ? parsed
-            .map(entry => {
+        ? dedupeProductsByName(
+            parsed.map(entry => {
               if (entry && typeof entry === 'object') {
                 return { name: String(entry.name ?? '').trim(), code: String(entry.code ?? '').trim() }
               }
               return { name: String(entry ?? '').trim(), code: '' }
             })
-            .filter(entry => entry.name)
+          )
         : []
     } catch {
       certificateForm.product_names = []
@@ -1174,7 +1186,7 @@ const saveCertificateConfig = async () => {
       value_type: 'string',
     })
     await upsertSetting('cert_product_names', {
-      value: JSON.stringify(certificateForm.product_names),
+      value: JSON.stringify(dedupeProductsByName(certificateForm.product_names)),
       description: '证书管理中的软件产品名称与产品代码列表',
       is_public: false,
       value_type: 'json',
