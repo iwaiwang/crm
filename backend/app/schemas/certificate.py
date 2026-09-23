@@ -101,3 +101,8 @@ class CertificateStats(BaseModel):
     expired_count: int = 0
     expiring_soon_items: List[CertificateStatsItem] = []
     expired_items: List[CertificateStatsItem] = []
+
+
+class CertificateProduct(BaseModel):
+    name: str
+    code: Optional[str] = None

@@ -23,6 +23,7 @@ from app.schemas.certificate import (
     CertificateReject,
     CertificateResponse,
     CertificateListResponse,
+    CertificateProduct,
     SigningKeyStatus,
 )
 from app.schemas.setting import SettingKeys
@@ -163,31 +164,65 @@ async def get_certificates(
     return CertificateListResponse(total=total, items=items)
 
 
-@router.get("/products", response_model=list[str])
+@router.get("/products", response_model=list[CertificateProduct])
 async def get_certificate_products(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """返回证书记录中使用过的产品名称，供列表分类筛选。"""
+    """返回产品名称与对应产品代码，供筛选与申请表单使用。
+
+    名称集合取「证书记录中用过的名称」∪「设置项配置的名称」；
+    只有配置过代码的名称才可用于签发，未配置的 code 为 null。
+    """
     result = await db.execute(
-        select(Certificate.product_name)
+        select(Certificate.product_name, Certificate.product_code)
         .where(Certificate.product_name.isnot(None))
         .distinct()
         .order_by(Certificate.product_name)
     )
-    names = {name.strip() for name in result.scalars().all() if name and name.strip()}
+    codes: dict = {}
+    for name, code in result.all():
+        clean = (name or "").strip()
+        if clean and clean not in codes:
+            codes[clean] = (code or "").strip() or None
+
     setting_result = await db.execute(
         select(Setting.value).where(Setting.key == SettingKeys.CERT_PRODUCT_NAMES)
     )
-    raw = setting_result.scalar_one_or_none()
-    if raw:
-        try:
-            configured = json.loads(raw)
-            if isinstance(configured, list):
-                names.update(str(name).strip() for name in configured if str(name).strip())
-        except (json.JSONDecodeError, TypeError):
-            pass
-    return sorted(names)
+    for name, code in _parse_product_mapping(setting_result.scalar_one_or_none()).items():
+        codes[name] = code
+
+    return [
+        CertificateProduct(name=name, code=codes[name])
+        for name in sorted(codes)
+    ]
+
+
+def _parse_product_mapping(raw: Optional[str]) -> dict:
+    """把 cert_product_names 设置解析为 {名称: 代码或 None}。
+
+    兼容旧格式 ["名称"] 与新格式 [{"name": "...", "code": "..."}]。
+    """
+    if not raw:
+        return {}
+    try:
+        configured = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return {}
+    if not isinstance(configured, list):
+        return {}
+
+    mapping = {}
+    for entry in configured:
+        if isinstance(entry, dict):
+            name = str(entry.get("name") or "").strip()
+            code = str(entry.get("code") or "").strip() or None
+        else:
+            name = str(entry).strip()
+            code = None
+        if name:
+            mapping[name] = code
+    return mapping
 
 
 def _require_admin(user: User) -> None:

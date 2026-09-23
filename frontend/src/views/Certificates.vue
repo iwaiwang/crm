@@ -26,7 +26,7 @@
         </el-form-item>
         <el-form-item label="产品分类">
           <el-select v-model="searchForm.product_name" placeholder="全部产品" clearable filterable @change="handleSearch" style="width: 220px">
-            <el-option v-for="name in productNames" :key="name" :label="name" :value="name" />
+            <el-option v-for="item in productOptions" :key="item.name" :label="item.name" :value="item.name" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -151,7 +151,7 @@
             placeholder="选择已有产品或输入新产品名称"
             style="width: 100%"
           >
-            <el-option v-for="name in productNames" :key="name" :label="name" :value="name" />
+            <el-option v-for="item in productOptions" :key="item.name" :label="item.name" :value="item.name" />
           </el-select>
         </el-form-item>
         <el-form-item label="开始日期" prop="start_date">
@@ -220,7 +220,7 @@ const activeTab = ref('all')
 
 const tableData = ref([])
 const customers = ref([])
-const productNames = ref([])
+const productOptions = ref([])
 const pagination = reactive({ page: 1, page_size: 20, total: 0 })
 
 const searchForm = reactive({
@@ -292,9 +292,9 @@ const loadCustomers = async () => {
 
 const loadProductNames = async () => {
   try {
-    productNames.value = await getCertificateProducts()
+    productOptions.value = await getCertificateProducts()
   } catch {
-    productNames.value = []
+    productOptions.value = []
   }
 }
 
