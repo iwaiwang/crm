@@ -171,30 +171,29 @@ async def get_certificate_products(
 ):
     """返回产品名称与对应产品代码，供筛选与申请表单使用。
 
-    名称集合取「证书记录中用过的名称」∪「设置项配置的名称」；
-    只有配置过代码的名称才可用于签发，未配置的 code 为 null。
+    名称集合取「证书记录中用过的名称」∪「设置项配置的名称」，以便搜索仍能覆盖历史产品。
+
+    产品代码**只以设置项为权威**：证书行上遗留的 `product_code` 是历史快照，
+    不参与本接口的代码解析，同名多历史代码时也不会产生顺序相关的任意结果。
+    未在设置项中配置代码的名称，其 code 为 null，不应用于签发。
     """
     result = await db.execute(
-        select(Certificate.product_name, Certificate.product_code)
+        select(Certificate.product_name)
         .where(Certificate.product_name.isnot(None))
         .distinct()
         .order_by(Certificate.product_name)
     )
-    codes: dict = {}
-    for name, code in result.all():
-        clean = (name or "").strip()
-        if clean and clean not in codes:
-            codes[clean] = (code or "").strip() or None
+    names = {(name or "").strip() for name in result.scalars().all() if (name or "").strip()}
 
     setting_result = await db.execute(
         select(Setting.value).where(Setting.key == SettingKeys.CERT_PRODUCT_NAMES)
     )
-    for name, code in _parse_product_mapping(setting_result.scalar_one_or_none()).items():
-        codes[name] = code
+    mapping = _parse_product_mapping(setting_result.scalar_one_or_none())
 
+    names.update(mapping)
     return [
-        CertificateProduct(name=name, code=codes[name])
-        for name in sorted(codes)
+        CertificateProduct(name=name, code=mapping.get(name))
+        for name in sorted(names)
     ]
 
 
