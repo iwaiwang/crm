@@ -210,6 +210,20 @@
         </el-button>
 
         <el-divider content-position="left">其他信息</el-divider>
+        <el-form-item label="服务器机器码">
+          <div style="width: 100%">
+            <div
+              v-for="(code, index) in formData.machine_codes"
+              :key="index"
+              style="display: flex; gap: 8px; align-items: center; margin-bottom: 8px"
+            >
+              <el-input v-model="formData.machine_codes[index]" placeholder="客户服务器机器码" />
+              <el-button link type="danger" @click="removeMachineCode(index)">删除</el-button>
+            </div>
+            <el-button link type="primary" @click="addMachineCode">+ 添加机器码</el-button>
+            <div class="form-tip">申请证书选择「严格绑定」时会自动带出，可临时修改。</div>
+          </div>
+        </el-form-item>
         <el-form-item label="备注" prop="remark">
           <el-input v-model="formData.remark" type="textarea" :rows="2" />
         </el-form-item>
@@ -298,6 +312,7 @@ const formData = reactive({
   status: 'active',
   remark: '',
   contacts: [],
+  machine_codes: [],
 })
 
 const rules = {
@@ -310,6 +325,14 @@ const addContact = () => {
 
 const removeContact = (index) => {
   formData.contacts.splice(index, 1)
+}
+
+const addMachineCode = () => {
+  formData.machine_codes.push('')
+}
+
+const removeMachineCode = (index) => {
+  formData.machine_codes.splice(index, 1)
 }
 
 const loadCustomers = async () => {
@@ -363,6 +386,7 @@ const openAddDialog = () => {
     status: 'active',
     remark: '',
     contacts: [emptyContact()],
+    machine_codes: [],
   })
 }
 
@@ -381,6 +405,7 @@ const handleEdit = (row) => {
     status: row.status,
     remark: row.remark,
     contacts,
+    machine_codes: [...(row.machine_codes || [])],
   })
 }
 
@@ -450,6 +475,7 @@ const handleSubmit = async () => {
           category: formData.category,
           status: formData.status,
           remark: formData.remark,
+          machine_codes: formData.machine_codes.map(c => (c || '').trim()).filter(Boolean),
           contacts: formData.contacts.map(c => ({
             name: c.name,
             phone: c.phone || null,
@@ -470,6 +496,7 @@ const handleSubmit = async () => {
             customer_type: payload.customer_type,
             status: payload.status,
             remark: payload.remark,
+            machine_codes: payload.machine_codes,
           })
 
           // 删除旧联系人，重新创建
@@ -591,5 +618,11 @@ onMounted(() => {
 
 .text-muted {
   color: #ccc;
+}
+
+.form-tip {
+  font-size: 12px;
+  color: #909399;
+  margin-top: 5px;
 }
 </style>
