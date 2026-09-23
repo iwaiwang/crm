@@ -46,7 +46,12 @@ def needs_reissue(cert) -> bool:
 
 
 async def _run(apply: bool) -> int:
-    await init_db()
+    # 只有真正回填时才允许触碰表结构。init_db() 会经 auto_migrate_columns() 用**裸 sqlite3**
+    # 在硬编码路径上执行 ALTER TABLE 并自行 commit，绕过 SQLAlchemy session，因此
+    # session.rollback() 撤不掉它 —— 若在 --dry-run 里调用，就会在操作员尚未批准前改写表结构，
+    # 与 `--dry-run 只列出，不写库` 的承诺相悖。故 dry-run 完全跳过。
+    if apply:
+        await init_db()
     async with async_session_maker() as session:
         key = (
             await session.execute(
