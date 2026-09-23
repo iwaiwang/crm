@@ -1,5 +1,5 @@
 """客户 Schema"""
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List
 from datetime import datetime
 from enum import Enum
@@ -66,6 +66,7 @@ class CustomerBase(BaseModel):
     category: CustomerCategory = Field(default=CustomerCategory.NORMAL, description="客户分类")
     status: CustomerStatus = Field(default=CustomerStatus.ACTIVE, description="客户状态")
     remark: Optional[str] = Field(None, description="备注")
+    machine_codes: List[str] = Field(default_factory=list, description="服务器机器码列表")
 
 
 class CustomerCreate(CustomerBase):
@@ -80,6 +81,7 @@ class CustomerUpdate(BaseModel):
     category: Optional[CustomerCategory] = None
     status: Optional[CustomerStatus] = None
     remark: Optional[str] = None
+    machine_codes: Optional[List[str]] = None
 
 
 class CustomerResponse(CustomerBase):
@@ -87,6 +89,13 @@ class CustomerResponse(CustomerBase):
     contacts: List[ContactResponse] = Field(default_factory=list, description="联系人列表")
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("machine_codes", mode="before")
+    @classmethod
+    def _parse_machine_codes(cls, value):
+        from app.services.machine_codes import parse_machine_codes
+
+        return parse_machine_codes(value) if isinstance(value, str) else (value or [])
 
     class Config:
         from_attributes = True

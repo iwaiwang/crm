@@ -16,6 +16,8 @@ class Certificate(Base):
     customer_name = Column(String(200), nullable=False, comment="证书上的医院名称")
     product_name = Column(String(200), nullable=False, comment="软件产品名称")
     product_code = Column(String(50), nullable=True, comment="下游产品代码，用于许可证 product 字段")
+    machine_binding = Column(String(20), nullable=True, comment="机器绑定方式：NULL=不绑定，strict=严格绑定")
+    machine_codes = Column(Text, nullable=True, comment="签发时快照的机器码 JSON 数组")
     start_date = Column(Date, nullable=False, comment="有效期开始")
     end_date = Column(Date, nullable=False, comment="有效期结束")
     is_permanent = Column(Boolean, nullable=False, default=False, comment="是否永久有效")

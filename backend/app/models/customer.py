@@ -30,6 +30,7 @@ class Customer(Base):
         comment="客户类型: hospital=医院(终端用户), agent=代理商",
     )
     remark = Column(Text, comment="备注")
+    machine_codes = Column(Text, nullable=True, comment="服务器机器码 JSON 数组，申请证书时预填")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

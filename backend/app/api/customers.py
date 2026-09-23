@@ -14,6 +14,7 @@ from app.schemas.customer import (
     CustomerCreate, CustomerUpdate, CustomerResponse, CustomerListResponse,
     ContactCreate, ContactUpdate, ContactResponse,
 )
+from app.services.machine_codes import dump_machine_codes
 
 router = APIRouter()
 
@@ -31,6 +32,7 @@ async def _build_customer_response(customer: Customer) -> CustomerResponse:
         category=customer.category,
         status=customer.status,
         remark=customer.remark,
+        machine_codes=customer.machine_codes,
         created_at=customer.created_at,
         updated_at=customer.updated_at,
         contacts=[
@@ -157,10 +159,14 @@ async def get_customer(customer_id: str, db: AsyncSession = Depends(get_db)):
 async def create_customer(customer: CustomerCreate, db: AsyncSession = Depends(get_db)):
     """创建客户"""
     contact_data = customer.contacts
-    customer_data = customer.model_dump(exclude={"contacts"})
+    customer_data = customer.model_dump(exclude={"contacts", "machine_codes"})
 
     customer_id = str(uuid.uuid4())
-    db_customer = Customer(id=customer_id, **customer_data)
+    db_customer = Customer(
+        id=customer_id,
+        machine_codes=dump_machine_codes(customer.machine_codes),
+        **customer_data,
+    )
     db.add(db_customer)
 
     for c in contact_data:
@@ -194,9 +200,13 @@ async def update_customer(customer_id: str, customer: CustomerUpdate, db: AsyncS
     if not db_customer:
         raise HTTPException(status_code=404, detail="客户不存在")
 
-    update_data = customer.model_dump(exclude_unset=True)
+    update_data = customer.model_dump(exclude_unset=True, exclude={"machine_codes"})
     for field, value in update_data.items():
         setattr(db_customer, field, value)
+
+    # 用 is not None 判断：[] 是"清空机器码"的有效意图，dump 后存 NULL
+    if customer.machine_codes is not None:
+        db_customer.machine_codes = dump_machine_codes(customer.machine_codes)
 
     await db.commit()
     await db.refresh(db_customer)

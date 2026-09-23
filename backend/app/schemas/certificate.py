@@ -9,6 +9,8 @@ class CertificateCreate(BaseModel):
     customer_name: Optional[str] = Field(None, max_length=200, description="手动填写的医院名称")
     product_name: str = Field(..., min_length=1, max_length=200, description="软件产品名称")
     product_code: Optional[str] = Field(None, max_length=50, description="下游产品代码")
+    machine_binding: Optional[str] = Field(None, max_length=20, description="绑定方式：None/none=不绑定，strict=严格绑定")
+    machine_codes: List[str] = Field(default_factory=list, description="机器码列表，strict 时必填")
     start_date: date = Field(..., description="有效期开始")
     duration_months: int = Field(12, ge=3, le=36, description="有效期月数")
     is_permanent: bool = Field(False, description="是否永久有效")
