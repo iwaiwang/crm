@@ -44,7 +44,9 @@ CREATE TABLE certificates (
 def _build_legacy_db(db_path):
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
-    cursor.execute(_LEGACY_CERTIFICATES_DDL)
+    # 与真实流程一致：auto_migrate_columns() 的通用循环会先补齐缺失列，
+    # 重建迁移随后才运行——因此重建时机器绑定列必然已存在。
+    cursor.execute(_LEGACY_WITH_BINDING_DDL)
     cursor.execute("CREATE TABLE customers (id VARCHAR(36) PRIMARY KEY, name VARCHAR(200))")
     cursor.execute("INSERT INTO customers VALUES ('cust-1', '测试医院')")
     cursor.execute(
@@ -89,3 +91,45 @@ def test_rebuild_preserves_product_code_and_row_values(tmp_path):
     # customer_id 变为可空，其余值原样保留；空 customer_name 仍回退到医院名。
     assert customer_id_info[3] == 0
     assert row == ("pc-A", "产品A", "测试医院")
+
+
+# 旧库结构 + 由通用迁移循环先行补齐的新列。
+_LEGACY_WITH_BINDING_DDL = _LEGACY_CERTIFICATES_DDL.replace(
+    "    product_code VARCHAR(50),\n",
+    "    product_code VARCHAR(50),\n    machine_binding VARCHAR(20),\n    machine_codes TEXT,\n",
+)
+
+
+def test_rebuild_preserves_machine_binding_columns(tmp_path):
+    db_path = str(tmp_path / "legacy_binding.db")
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(_LEGACY_WITH_BINDING_DDL)
+        conn.execute("CREATE TABLE customers (id VARCHAR(36) PRIMARY KEY, name VARCHAR(200))")
+        conn.execute("INSERT INTO customers VALUES ('cust-1', '测试医院')")
+        conn.execute(
+            "INSERT INTO certificates "
+            "(id, cert_serial, customer_id, customer_name, product_name, product_code, "
+            " machine_binding, machine_codes, start_date, end_date, applicant_id) "
+            "VALUES ('c2', 'SN2', 'cust-1', '测试医院', '产品A', 'pc-A', "
+            " 'strict', '[\"ABC123\"]', '2024-01-01', '2025-01-01', 'u1')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    _migrate_certificate_customer_optional(db_path)
+
+    columns = _column_names(db_path)
+    assert "machine_binding" in columns
+    assert "machine_codes" in columns
+
+    conn = sqlite3.connect(db_path)
+    try:
+        row = conn.execute(
+            "SELECT machine_binding, machine_codes FROM certificates WHERE id = 'c2'"
+        ).fetchone()
+    finally:
+        conn.close()
+
+    assert row == ("strict", '["ABC123"]')

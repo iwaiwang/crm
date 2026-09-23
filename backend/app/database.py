@@ -124,6 +124,8 @@ def _migrate_certificate_customer_optional(db_path):
                 customer_name VARCHAR(200) NOT NULL,
                 product_name VARCHAR(200) NOT NULL,
                 product_code VARCHAR(50),
+                machine_binding VARCHAR(20),
+                machine_codes TEXT,
                 start_date DATE NOT NULL,
                 end_date DATE NOT NULL,
                 is_permanent BOOLEAN NOT NULL DEFAULT 0,
@@ -152,7 +154,8 @@ def _migrate_certificate_customer_optional(db_path):
         cursor.execute("""
             INSERT INTO certificates_new (
                 id, cert_serial, customer_id, customer_name, product_name,
-                product_code, start_date, end_date, is_permanent, status, applicant_id,
+                product_code, machine_binding, machine_codes,
+                start_date, end_date, is_permanent, status, applicant_id,
                 approver_id, final_approver_id, reject_reason, certificate_pem,
                 private_key_pem, license_version, license_file, signing_key_id,
                 signing_key_fingerprint, issued_at, expires_at, revoked_at,
@@ -162,7 +165,8 @@ def _migrate_certificate_customer_optional(db_path):
                 c.id, c.cert_serial, c.customer_id,
                 COALESCE(NULLIF(TRIM(c.customer_name), ''),
                     (SELECT name FROM customers WHERE id = c.customer_id), ''),
-                c.product_name, c.product_code, c.start_date, c.end_date,
+                c.product_name, c.product_code, c.machine_binding, c.machine_codes,
+                c.start_date, c.end_date,
                 COALESCE(c.is_permanent, 0), c.status, c.applicant_id,
                 c.approver_id, c.final_approver_id, c.reject_reason,
                 c.certificate_pem, c.private_key_pem, c.license_version,
