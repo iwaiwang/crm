@@ -15,6 +15,12 @@ def test_normalize_dedupes_case_insensitively_keeping_first_spelling():
     assert normalize_machine_codes(["abc", "ABC", "AbC", "def"]) == ["abc", "def"]
 
 
+def test_normalize_preserves_input_order():
+    # 其余顺序断言都恰好用了已排序的输入，一个 sorted() 回归不会被发现
+    assert normalize_machine_codes(["b", "a"]) == ["b", "a"]
+    assert normalize_machine_codes(["z", "a", "m"]) == ["z", "a", "m"]
+
+
 def test_normalize_tolerates_none_and_non_list():
     assert normalize_machine_codes(None) == []
     assert normalize_machine_codes("abc") == []

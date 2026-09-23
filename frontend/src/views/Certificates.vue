@@ -124,7 +124,7 @@
     >
       <el-form :model="applyForm" :rules="applyRules" ref="applyFormRef" label-width="100px">
         <el-form-item label="医院来源">
-          <el-radio-group v-model="applyForm.customer_mode">
+          <el-radio-group v-model="applyForm.customer_mode" @change="handleCustomerModeChange">
             <el-radio value="linked">关联现有客户</el-radio>
             <el-radio value="manual">手动输入</el-radio>
           </el-radio-group>
@@ -418,6 +418,15 @@ const openApplyDialog = () => {
 const handleApplyProductChange = (code) => {
   const matched = applyProductOptions.value.find(item => item.code === code)
   applyForm.product_name = matched ? matched.name : ''
+}
+
+// 切到「手动输入」时清掉关联客户残留的状态：否则会带着 A 客户的机器码去绑定
+// 手动填写的 B 医院，生成一张「名字是 B、却绑定到 A 服务器」的证书。
+const handleCustomerModeChange = (mode) => {
+  if (mode === 'manual') {
+    applyForm.customer_id = ''
+    applyForm.machine_codes = []
+  }
 }
 
 // 机器码以客户为准：切换客户时用所选客户的机器码覆盖当前列表（用户的临时改动会被覆盖）

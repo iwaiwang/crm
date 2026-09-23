@@ -156,6 +156,130 @@ async def test_final_approval_uses_active_fixed_signing_key():
 
 
 @pytest.mark.asyncio
+async def test_approval_signs_strict_bound_certificate_from_stored_machine_codes():
+    """签发路径必须把库里读出的 machine_codes 写进签名载荷。
+
+    既有的绑定断言只覆盖 build_license_claims（喂手写 SimpleNamespace）；
+    这里让证书的 machine_codes 真正落库、再经 approve_certificate 读出签发，
+    守住 create/save → DB 行 → 签发 的整条链路。
+    """
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    private_pem, public_pem = _pem_pair()
+    imported = certificate_service.import_signing_key_pair(private_pem, public_pem)
+
+    async with session_factory() as session:
+        admin = User(
+            username="strict-admin",
+            email="strict-admin@example.com",
+            password_hash="x",
+            role="admin",
+            is_active=True,
+        )
+        customer = Customer(name="测试医院")
+        session.add_all([admin, customer])
+        await session.flush()
+        signing_key = CertificateSigningKey(
+            algorithm="RS256",
+            public_key_pem=imported["public_key_pem"],
+            encrypted_private_key=imported["encrypted_private_key"],
+            fingerprint=imported["fingerprint"],
+            imported_by_id=admin.id,
+            is_active=True,
+        )
+        certificate = Certificate(
+            customer_id=customer.id,
+            customer_name="测试医院",
+            product_name="病案系统",
+            product_code="ofdconvert-standalone",
+            machine_binding="strict",
+            machine_codes='["ABC123"]',
+            start_date=datetime.date(2026, 1, 1),
+            end_date=datetime.date(2027, 1, 1),
+            status="approved",
+            applicant_id=admin.id,
+        )
+        session.add_all([signing_key, certificate])
+        await session.commit()
+
+        response = await approve_certificate(certificate.id, session, admin)
+        stored = (
+            await session.execute(select(Certificate).where(Certificate.id == certificate.id))
+        ).scalar_one()
+
+        assert response.license_version == 3
+        assert stored.license_file
+        document = json.loads(stored.license_file)
+        payload = json.loads(certificate_service.decode_license_field(document["payload"]))
+        assert payload["machineBinding"] == "strict"
+        assert payload["machineCodes"] == ["ABC123"]
+
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_approval_rejects_strict_binding_without_machine_codes():
+    """严格绑定却缺机器码时，签发必须以 400 拒绝，且不落下半成品 license_file。"""
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    private_pem, public_pem = _pem_pair()
+    imported = certificate_service.import_signing_key_pair(private_pem, public_pem)
+
+    async with session_factory() as session:
+        admin = User(
+            username="strict-none-admin",
+            email="strict-none-admin@example.com",
+            password_hash="x",
+            role="admin",
+            is_active=True,
+        )
+        customer = Customer(name="测试医院")
+        session.add_all([admin, customer])
+        await session.flush()
+        signing_key = CertificateSigningKey(
+            algorithm="RS256",
+            public_key_pem=imported["public_key_pem"],
+            encrypted_private_key=imported["encrypted_private_key"],
+            fingerprint=imported["fingerprint"],
+            imported_by_id=admin.id,
+            is_active=True,
+        )
+        certificate = Certificate(
+            customer_id=customer.id,
+            customer_name="测试医院",
+            product_name="病案系统",
+            product_code="ofdconvert-standalone",
+            machine_binding="strict",
+            machine_codes=None,
+            start_date=datetime.date(2026, 1, 1),
+            end_date=datetime.date(2027, 1, 1),
+            status="approved",
+            applicant_id=admin.id,
+        )
+        session.add_all([signing_key, certificate])
+        await session.commit()
+        cert_id = certificate.id
+
+        with pytest.raises(HTTPException) as excinfo:
+            await approve_certificate(cert_id, session, admin)
+        assert excinfo.value.status_code == 400
+
+        session.expire_all()
+        stored = (
+            await session.execute(select(Certificate).where(Certificate.id == cert_id))
+        ).scalar_one()
+        assert stored.license_file is None
+
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_renewal_preserves_product_code():
     """续期必须继承 product_code，否则续期证书签发时会被 build_license_claims 拒绝。"""
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")

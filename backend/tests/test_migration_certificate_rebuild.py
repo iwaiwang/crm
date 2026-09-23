@@ -7,7 +7,8 @@
 """
 import sqlite3
 
-from app.database import _migrate_certificate_customer_optional
+from app.database import _get_sqlite_type, _migrate_certificate_customer_optional
+from app.models import Certificate
 
 # 旧库结构：customer_id NOT NULL；product_code 由通用迁移循环先行补齐。
 _LEGACY_CERTIFICATES_DDL = """
@@ -133,3 +134,37 @@ def test_rebuild_preserves_machine_binding_columns(tmp_path):
         conn.close()
 
     assert row == ("strict", '["ABC123"]')
+
+
+def _add_missing_model_columns(db_path):
+    """模拟 auto_migrate_columns() 的通用循环：重建之前补齐所有模型列。"""
+    conn = sqlite3.connect(db_path)
+    try:
+        existing = {row[1] for row in conn.execute("PRAGMA table_info(certificates)")}
+        for column in Certificate.__table__.columns:
+            if column.name not in existing:
+                conn.execute(
+                    f"ALTER TABLE certificates ADD COLUMN {column.name} "
+                    f"{_get_sqlite_type(column.type)}"
+                )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_rebuild_preserves_every_model_column(tmp_path):
+    """重建迁移必须保留 Certificate 模型的每一列，不靠人工数数。
+
+    硬编码列名列表此前已两次漏列（product_code、机器绑定列），下一次新增列同样会
+    静默丢失。这里期望列集合**从模型推导**，先由通用迁移循环补齐模型列（与真实
+    流程一致），再跑重建——重建一旦漏列，断言立即失败。
+    """
+    db_path = str(tmp_path / "legacy_all_columns.db")
+    _build_legacy_db(db_path)
+    _add_missing_model_columns(db_path)
+
+    _migrate_certificate_customer_optional(db_path)
+
+    expected = {column.name for column in Certificate.__table__.columns}
+    actual = set(_column_names(db_path))
+    assert expected <= actual, f"rebuild dropped: {sorted(expected - actual)}"
