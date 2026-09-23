@@ -547,6 +547,7 @@ async def renew_certificate(
         customer_id=old.customer_id,
         customer_name=old.customer_name,
         product_name=old.product_name,
+        product_code=old.product_code,
         start_date=new_start,
         end_date=new_end,
         status="pending",

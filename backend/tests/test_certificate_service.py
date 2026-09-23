@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.api.certificates import approve_certificate
+from app.api.certificates import approve_certificate, renew_certificate
 from app.database import Base
 from app.models import Certificate, CertificateSigningKey, Customer, User
 from app.services import certificate_service
@@ -149,6 +149,52 @@ async def test_final_approval_uses_active_fixed_signing_key():
         )
         assert payload["product"] == "ofdconvert-standalone"
         assert payload["customerName"] == "测试医院"
+
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_renewal_preserves_product_code():
+    """续期必须继承 product_code，否则续期证书签发时会被 build_license_claims 拒绝。"""
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async with session_factory() as session:
+        admin = User(
+            username="renew-admin",
+            email="renew-admin@example.com",
+            password_hash="not-used",
+            role="admin",
+            is_active=True,
+        )
+        customer = Customer(name="测试医院")
+        session.add_all([admin, customer])
+        await session.flush()
+        old = Certificate(
+            customer_id=customer.id,
+            customer_name="测试医院",
+            product_name="病案系统",
+            product_code="ofdconvert-standalone",
+            start_date=datetime.date(2026, 1, 1),
+            end_date=datetime.date(2027, 1, 1),
+            is_permanent=False,
+            status="active",
+            applicant_id=admin.id,
+        )
+        session.add(old)
+        await session.commit()
+
+        response = await renew_certificate(old.id, session, admin)
+        stored = (
+            await session.execute(select(Certificate).where(Certificate.id == response.id))
+        ).scalar_one()
+
+        assert response.product_code == "ofdconvert-standalone"
+        assert stored.product_code == "ofdconvert-standalone"
+        assert stored.status == "pending"
 
     await engine.dispose()
 
