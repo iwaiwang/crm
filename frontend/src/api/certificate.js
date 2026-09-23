@@ -4,6 +4,10 @@ export function getCertificates(params) {
   return request.get('/certificates', { params })
 }
 
+export function getCertificateProducts() {
+  return request.get('/certificates/products')
+}
+
 export function getCertificate(id) {
   return request.get(`/certificates/${id}`)
 }
@@ -30,4 +34,16 @@ export function renewCertificate(id) {
 
 export function downloadCertificate(id) {
   return request.get(`/certificates/${id}/download`, { responseType: 'blob' })
+}
+
+export function getSigningKeyStatus() {
+  return request.get('/certificates/signing-key/status')
+}
+
+export function importSigningKey(formData) {
+  return request.post('/certificates/signing-key/import', formData)
+}
+
+export function downloadSigningPublicKey() {
+  return request.get('/certificates/signing-key/public-key', { responseType: 'blob' })
 }

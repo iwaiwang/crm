@@ -65,3 +65,4 @@ class SettingKeys:
     # 证书设置
     CERT_FIRST_APPROVER_ID = "cert_first_approver_id"
     CERT_SECOND_APPROVER_ID = "cert_second_approver_id"
+    CERT_PRODUCT_NAMES = "cert_product_names"

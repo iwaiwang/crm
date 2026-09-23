@@ -2,6 +2,7 @@
 from app.models.customer import Customer
 from app.models.customer_contact import CustomerContact
 from app.models.certificate import Certificate
+from app.models.certificate_signing_key import CertificateSigningKey
 from app.models.contract import Contract
 from app.models.contract_file import ContractFile
 from app.models.invoice import Invoice
@@ -20,6 +21,7 @@ __all__ = [
     "Customer",
     "CustomerContact",
     "Certificate",
+    "CertificateSigningKey",
     "Contract",
     "ContractFile",
     "Invoice",
