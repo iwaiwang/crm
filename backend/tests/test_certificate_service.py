@@ -3,14 +3,16 @@ import datetime
 import json
 
 import pytest
+from fastapi import HTTPException
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.api.certificates import approve_certificate, renew_certificate
+from app.api.certificates import approve_certificate, create_certificate, renew_certificate
 from app.database import Base
 from app.models import Certificate, CertificateSigningKey, Customer, User
+from app.schemas.certificate import CertificateCreate
 from app.services import certificate_service
 
 
@@ -255,3 +257,167 @@ def test_issued_license_payload_matches_license_claims():
     # Java Instant.parse 只接受完整时刻，纯日期会抛 DateTimeParseException
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z", decoded["notBefore"])
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z", decoded["expiresAt"])
+
+
+@pytest.mark.asyncio
+async def test_renewal_preserves_machine_binding():
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with session_factory() as session:
+        admin = User(
+            username="renew-mb-admin",
+            email="renew-mb@example.com",
+            password_hash="x",
+            role="admin",
+            is_active=True,
+        )
+        session.add(admin)
+        await session.flush()
+
+        old = Certificate(
+            customer_name="测试医院",
+            product_name="无纸化病案归档",
+            product_code="ofdconvert-standalone",
+            machine_binding="strict",
+            machine_codes='["ABC123"]',
+            start_date=datetime.date(2026, 1, 1),
+            end_date=datetime.date(2027, 1, 1),
+            status="active",
+            is_permanent=False,
+            applicant_id=admin.id,
+        )
+        session.add(old)
+        await session.commit()
+
+        await renew_certificate(old.id, session, admin)
+        stored = (
+            await session.execute(
+                select(Certificate).where(
+                    Certificate.id != old.id, Certificate.customer_name == "测试医院"
+                )
+            )
+        ).scalars().first()
+
+        assert stored.machine_binding == "strict"
+        assert stored.machine_codes == '["ABC123"]'
+
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("requested", ["", "none", "NONE", "  None  ", None])
+async def test_create_normalizes_no_binding_to_null(requested):
+    """「不绑定」在库里只允许一种表示：NULL。
+
+    空串与 'none' 语义相同，必须在入库前折成 None，否则库里会出现第二种
+    「不绑定」的写法，下游判断该绑没绑时就有了歧义。
+    """
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with session_factory() as session:
+        admin = User(
+            username="create-mb-admin",
+            email="create-mb@example.com",
+            password_hash="x",
+            role="admin",
+            is_active=True,
+        )
+        session.add(admin)
+        await session.flush()
+
+        data = CertificateCreate(
+            customer_name="测试医院",
+            product_name="无纸化病案归档",
+            product_code="ofdconvert-standalone",
+            machine_binding=requested,
+            machine_codes=[],
+            start_date=datetime.date(2026, 1, 1),
+        )
+        response = await create_certificate(data, session, admin)
+        stored = (
+            await session.execute(select(Certificate).where(Certificate.id == response.id))
+        ).scalar_one()
+
+        assert stored.machine_binding is None
+        assert stored.machine_codes is None
+
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_persists_strict_binding_and_dumps_codes():
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with session_factory() as session:
+        admin = User(
+            username="create-strict-admin",
+            email="create-strict@example.com",
+            password_hash="x",
+            role="admin",
+            is_active=True,
+        )
+        session.add(admin)
+        await session.flush()
+
+        data = CertificateCreate(
+            customer_name="测试医院",
+            product_name="无纸化病案归档",
+            product_code="ofdconvert-standalone",
+            machine_binding=" Strict ",
+            machine_codes=["ABC123", "abc123", "  "],
+            start_date=datetime.date(2026, 1, 1),
+        )
+        response = await create_certificate(data, session, admin)
+        stored = (
+            await session.execute(select(Certificate).where(Certificate.id == response.id))
+        ).scalar_one()
+
+        assert stored.machine_binding == "strict"
+        # 去重忽略大小写、丢空项，保留首次出现的写法
+        assert stored.machine_codes == '["ABC123"]'
+
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_rejects_unknown_binding_value():
+    """未知绑定方式在申请阶段就以 400 暴露，而不是拖到签发阶段。"""
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with session_factory() as session:
+        admin = User(
+            username="create-bad-admin",
+            email="create-bad@example.com",
+            password_hash="x",
+            role="admin",
+            is_active=True,
+        )
+        session.add(admin)
+        await session.flush()
+
+        data = CertificateCreate(
+            customer_name="测试医院",
+            product_name="无纸化病案归档",
+            product_code="ofdconvert-standalone",
+            machine_binding="loose",
+            machine_codes=["ABC123"],
+            start_date=datetime.date(2026, 1, 1),
+        )
+        with pytest.raises(HTTPException) as excinfo:
+            await create_certificate(data, session, admin)
+
+        assert excinfo.value.status_code == 400
+
+    await engine.dispose()

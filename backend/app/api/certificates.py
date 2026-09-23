@@ -28,6 +28,7 @@ from app.schemas.certificate import (
 )
 from app.schemas.setting import SettingKeys
 from app.api.auth import get_current_user
+from app.services.machine_codes import dump_machine_codes
 from app.services.certificate_service import (
     LICENSE_ENVELOPE_VERSION,
     create_license_file,
@@ -372,11 +373,22 @@ async def create_certificate(
         end_day = min(start.day, 28)
         end_date = date(end_year, end_month, end_day)
 
+    # 归一化并白名单校验：库里只允许 NULL（不绑定）或 'strict'。
+    # 空串与 'none' 一律落成 NULL —— 它们语义相同，但库里只保留一种表示，
+    # 避免出现「哪个假值才算不绑」的歧义。
+    machine_binding = (data.machine_binding or "").strip().lower()
+    if machine_binding in ("", "none"):
+        machine_binding = None
+    elif machine_binding != "strict":
+        raise HTTPException(status_code=400, detail="绑定方式只能是「不绑定」或「严格绑定」")
+
     cert = Certificate(
         customer_id=customer.id if customer else None,
         customer_name=customer_name,
         product_name=data.product_name,
         product_code=data.product_code,
+        machine_binding=machine_binding,
+        machine_codes=dump_machine_codes(data.machine_codes),
         start_date=data.start_date,
         end_date=end_date,
         is_permanent=data.is_permanent,
@@ -582,6 +594,8 @@ async def renew_certificate(
         customer_name=old.customer_name,
         product_name=old.product_name,
         product_code=old.product_code,
+        machine_binding=old.machine_binding,
+        machine_codes=old.machine_codes,
         start_date=new_start,
         end_date=new_end,
         status="pending",
