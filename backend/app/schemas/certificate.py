@@ -1,14 +1,33 @@
 """数字证书 Schema"""
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 from typing import Optional, List
 from datetime import datetime, date
 
 
 class CertificateCreate(BaseModel):
-    customer_id: str = Field(..., description="医院客户ID")
-    product_name: str = Field(..., description="软件产品名称")
+    customer_id: Optional[str] = Field(None, description="关联医院客户ID")
+    customer_name: Optional[str] = Field(None, max_length=200, description="手动填写的医院名称")
+    product_name: str = Field(..., min_length=1, max_length=200, description="软件产品名称")
+    product_code: Optional[str] = Field(None, max_length=50, description="下游产品代码")
     start_date: date = Field(..., description="有效期开始")
     duration_months: int = Field(12, ge=3, le=36, description="有效期月数")
+    is_permanent: bool = Field(False, description="是否永久有效")
+
+    @field_validator("product_name")
+    @classmethod
+    def normalize_product_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("软件产品名称不能为空")
+        return value
+
+    @model_validator(mode="after")
+    def validate_customer_source(self):
+        self.customer_id = self.customer_id.strip() if self.customer_id else None
+        self.customer_name = self.customer_name.strip() if self.customer_name else None
+        if not self.customer_id and not self.customer_name:
+            raise ValueError("请选择关联客户或手动填写医院名称")
+        return self
 
 
 class CertificateUpdate(BaseModel):
@@ -24,11 +43,13 @@ class CertificateReject(BaseModel):
 class CertificateResponse(BaseModel):
     id: str
     cert_serial: Optional[str] = None
-    customer_id: str
+    customer_id: Optional[str] = None
     customer_name: Optional[str] = ""
     product_name: str
+    product_code: Optional[str] = None
     start_date: date
     end_date: date
+    is_permanent: bool = False
     status: str
     applicant_id: str
     applicant_name: Optional[str] = ""
@@ -40,6 +61,8 @@ class CertificateResponse(BaseModel):
     issued_at: Optional[datetime] = None
     expires_at: Optional[datetime] = None
     revoked_at: Optional[datetime] = None
+    license_version: Optional[int] = None
+    signing_key_fingerprint: Optional[str] = None
     can_approve: bool = False
     can_final_approve: bool = False
     created_at: datetime
@@ -52,6 +75,15 @@ class CertificateResponse(BaseModel):
 class CertificateListResponse(BaseModel):
     total: int
     items: List[CertificateResponse]
+
+
+class SigningKeyStatus(BaseModel):
+    configured: bool = False
+    id: Optional[str] = None
+    name: Optional[str] = None
+    algorithm: Optional[str] = None
+    fingerprint: Optional[str] = None
+    imported_at: Optional[datetime] = None
 
 
 class CertificateStatsItem(BaseModel):
