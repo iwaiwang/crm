@@ -130,7 +130,13 @@
           </el-radio-group>
         </el-form-item>
         <el-form-item v-if="applyForm.customer_mode === 'linked'" label="医院名称" prop="customer_id">
-          <el-select v-model="applyForm.customer_id" placeholder="选择医院客户" filterable style="width: 100%">
+          <el-select
+            v-model="applyForm.customer_id"
+            placeholder="选择医院客户"
+            filterable
+            style="width: 100%"
+            @change="syncMachineCodesFromCustomer"
+          >
             <el-option
               v-for="c in customers"
               :key="c.id"
@@ -157,6 +163,25 @@
               :value="item.code"
             />
           </el-select>
+        </el-form-item>
+        <el-form-item label="绑定方式" prop="machine_binding">
+          <el-select v-model="applyForm.machine_binding" placeholder="不绑定" clearable style="width: 100%">
+            <el-option label="不绑定" value="" />
+            <el-option label="严格绑定（限定服务器机器码）" value="strict" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="applyForm.machine_binding === 'strict'" label="服务器机器码" prop="machine_codes">
+          <div style="width: 100%">
+            <div
+              v-for="(code, index) in applyForm.machine_codes"
+              :key="index"
+              style="display: flex; gap: 8px; align-items: center; margin-bottom: 8px"
+            >
+              <el-input v-model="applyForm.machine_codes[index]" placeholder="客户服务器机器码" />
+              <el-button link type="danger" @click="removeApplyMachineCode(index)">删除</el-button>
+            </div>
+            <el-button link type="primary" @click="addApplyMachineCode">+ 添加机器码</el-button>
+          </div>
         </el-form-item>
         <el-form-item label="开始日期" prop="start_date">
           <el-date-picker
@@ -245,6 +270,8 @@ const applyForm = reactive({
   product_code: '',
   start_date: new Date().toISOString().split('T')[0],
   validity: '12',
+  machine_binding: '',
+  machine_codes: [],
 })
 
 const rejectForm = reactive({
@@ -258,6 +285,17 @@ const applyRules = {
   product_code: [{ required: true, message: '请选择产品', trigger: 'change' }],
   start_date: [{ required: true, message: '请选择开始日期', trigger: 'change' }],
   validity: [{ required: true, message: '请选择有效期', trigger: 'change' }],
+  machine_codes: [{
+    validator: (rule, value, callback) => {
+      if (applyForm.machine_binding === 'strict'
+          && !(value || []).some(c => (c || '').trim())) {
+        callback(new Error('选择严格绑定后，请至少填写一个机器码'))
+        return
+      }
+      callback()
+    },
+    trigger: 'change',
+  }],
 }
 
 const rejectRules = {
@@ -372,12 +410,28 @@ const openApplyDialog = () => {
   applyForm.product_code = ''
   applyForm.start_date = new Date().toISOString().split('T')[0]
   applyForm.validity = '12'
+  applyForm.machine_binding = ''
+  applyForm.machine_codes = []
 }
 
 // 受控产品下拉：选中值是产品代码，名称由所选项反查带出
 const handleApplyProductChange = (code) => {
   const matched = applyProductOptions.value.find(item => item.code === code)
   applyForm.product_name = matched ? matched.name : ''
+}
+
+// 机器码以客户为准：切换客户时用所选客户的机器码覆盖当前列表（用户的临时改动会被覆盖）
+const syncMachineCodesFromCustomer = () => {
+  const matched = customers.value.find(c => c.id === applyForm.customer_id)
+  applyForm.machine_codes = [...(matched?.machine_codes || [])]
+}
+
+const addApplyMachineCode = () => {
+  applyForm.machine_codes.push('')
+}
+
+const removeApplyMachineCode = (index) => {
+  applyForm.machine_codes.splice(index, 1)
 }
 
 const handleApplySubmit = async () => {
@@ -391,6 +445,10 @@ const handleApplySubmit = async () => {
         customer_name: applyForm.customer_mode === 'manual' ? applyForm.customer_name : null,
         product_name: applyForm.product_name,
         product_code: applyForm.product_code || null,
+        machine_binding: applyForm.machine_binding || null,
+        machine_codes: applyForm.machine_binding === 'strict'
+          ? applyForm.machine_codes.map(c => (c || '').trim()).filter(Boolean)
+          : [],
         start_date: applyForm.start_date,
         duration_months: applyForm.validity === 'permanent' ? 12 : Number(applyForm.validity),
         is_permanent: applyForm.validity === 'permanent',
