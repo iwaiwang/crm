@@ -26,7 +26,7 @@
         </el-form-item>
         <el-form-item label="产品分类">
           <el-select v-model="searchForm.product_name" placeholder="全部产品" clearable filterable @change="handleSearch" style="width: 220px">
-            <el-option v-for="item in productOptions" :key="item.name" :label="item.name" :value="item.name" />
+            <el-option v-for="name in filterProductNames" :key="name" :label="name" :value="name" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -142,16 +142,20 @@
         <el-form-item v-else label="医院名称" prop="customer_name">
           <el-input v-model="applyForm.customer_name" placeholder="请输入医院或机构名称" maxlength="200" show-word-limit />
         </el-form-item>
-        <el-form-item label="软件产品" prop="product_name">
+        <el-form-item label="软件产品" prop="product_code">
           <el-select
-            v-model="applyForm.product_name"
+            v-model="applyForm.product_code"
             filterable
-            allow-create
-            default-first-option
-            placeholder="选择已有产品或输入新产品名称"
+            placeholder="请选择已配置产品代码的产品"
             style="width: 100%"
+            @change="handleApplyProductChange"
           >
-            <el-option v-for="item in productOptions" :key="item.name" :label="item.name" :value="item.name" />
+            <el-option
+              v-for="item in applyProductOptions"
+              :key="item.code"
+              :label="`${item.name}（${item.code}）`"
+              :value="item.code"
+            />
           </el-select>
         </el-form-item>
         <el-form-item label="开始日期" prop="start_date">
@@ -221,6 +225,10 @@ const activeTab = ref('all')
 const tableData = ref([])
 const customers = ref([])
 const productOptions = ref([])
+// 搜索筛选：全部历史产品名（含未配置代码的）
+const filterProductNames = computed(() => productOptions.value.map(p => p.name))
+// 申请表单：只能选择已配置产品代码的产品
+const applyProductOptions = computed(() => productOptions.value.filter(p => p.code))
 const pagination = reactive({ page: 1, page_size: 20, total: 0 })
 
 const searchForm = reactive({
@@ -234,6 +242,7 @@ const applyForm = reactive({
   customer_id: '',
   customer_name: '',
   product_name: '',
+  product_code: '',
   start_date: new Date().toISOString().split('T')[0],
   validity: '12',
 })
@@ -246,7 +255,7 @@ const rejectForm = reactive({
 const applyRules = {
   customer_id: [{ required: true, message: '请选择医院客户', trigger: 'change' }],
   customer_name: [{ required: true, message: '请输入医院或机构名称', trigger: 'blur' }],
-  product_name: [{ required: true, message: '请输入软件产品名称', trigger: 'blur' }],
+  product_code: [{ required: true, message: '请选择产品', trigger: 'change' }],
   start_date: [{ required: true, message: '请选择开始日期', trigger: 'change' }],
   validity: [{ required: true, message: '请选择有效期', trigger: 'change' }],
 }
@@ -360,8 +369,15 @@ const openApplyDialog = () => {
   applyForm.customer_id = ''
   applyForm.customer_name = ''
   applyForm.product_name = ''
+  applyForm.product_code = ''
   applyForm.start_date = new Date().toISOString().split('T')[0]
   applyForm.validity = '12'
+}
+
+// 受控产品下拉：选中值是产品代码，名称由所选项反查带出
+const handleApplyProductChange = (code) => {
+  const matched = applyProductOptions.value.find(item => item.code === code)
+  applyForm.product_name = matched ? matched.name : ''
 }
 
 const handleApplySubmit = async () => {
@@ -374,6 +390,7 @@ const handleApplySubmit = async () => {
         customer_id: applyForm.customer_mode === 'linked' ? applyForm.customer_id : null,
         customer_name: applyForm.customer_mode === 'manual' ? applyForm.customer_name : null,
         product_name: applyForm.product_name,
+        product_code: applyForm.product_code || null,
         start_date: applyForm.start_date,
         duration_months: applyForm.validity === 'permanent' ? 12 : Number(applyForm.validity),
         is_permanent: applyForm.validity === 'permanent',
