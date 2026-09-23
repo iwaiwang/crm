@@ -141,6 +141,7 @@ async def test_final_approval_uses_active_fixed_signing_key():
         ).scalar_one()
 
         assert response.license_version == 3
+        assert response.product_code == "ofdconvert-standalone"
         assert stored.private_key_pem is None
         assert stored.certificate_pem is None
         payload = certificate_service.verify_license_file(

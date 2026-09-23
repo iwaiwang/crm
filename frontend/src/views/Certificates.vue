@@ -24,6 +24,11 @@
         <el-form-item label="客户">
           <el-input v-model="searchForm.search" placeholder="医院名称" clearable @keyup.enter="handleSearch" />
         </el-form-item>
+        <el-form-item label="产品分类">
+          <el-select v-model="searchForm.product_name" placeholder="全部产品" clearable filterable @change="handleSearch" style="width: 220px">
+            <el-option v-for="name in productNames" :key="name" :label="name" :value="name" />
+          </el-select>
+        </el-form-item>
         <el-form-item>
           <el-button type="primary" @click="handleSearch">搜索</el-button>
           <el-button @click="handleReset">重置</el-button>
@@ -51,7 +56,7 @@
           <template #default="{ row }">
             <span>{{ row.start_date }}</span>
             <span style="margin: 0 6px; color: #909399">至</span>
-            <span>{{ row.end_date }}</span>
+            <span>{{ row.is_permanent ? '永久有效' : row.end_date }}</span>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="100" align="center">
@@ -64,7 +69,8 @@
         <el-table-column prop="applicant_name" label="申请人" width="100" />
         <el-table-column label="剩余天数" width="100" align="center">
           <template #default="{ row }">
-            <span v-if="row.status === 'active'" :style="{ color: getDaysColor(row) }">
+            <span v-if="row.status === 'active' && row.is_permanent" style="color: #67c23a">永久</span>
+            <span v-else-if="row.status === 'active'" :style="{ color: getDaysColor(row) }">
               {{ getDaysRemaining(row) }} 天
             </span>
             <span v-else-if="row.status === 'expired'" style="color: #f56c6c">
@@ -117,7 +123,13 @@
       direction="rtl"
     >
       <el-form :model="applyForm" :rules="applyRules" ref="applyFormRef" label-width="100px">
-        <el-form-item label="医院名称" prop="customer_id">
+        <el-form-item label="医院来源">
+          <el-radio-group v-model="applyForm.customer_mode">
+            <el-radio value="linked">关联现有客户</el-radio>
+            <el-radio value="manual">手动输入</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="applyForm.customer_mode === 'linked'" label="医院名称" prop="customer_id">
           <el-select v-model="applyForm.customer_id" placeholder="选择医院客户" filterable style="width: 100%">
             <el-option
               v-for="c in customers"
@@ -127,8 +139,20 @@
             />
           </el-select>
         </el-form-item>
+        <el-form-item v-else label="医院名称" prop="customer_name">
+          <el-input v-model="applyForm.customer_name" placeholder="请输入医院或机构名称" maxlength="200" show-word-limit />
+        </el-form-item>
         <el-form-item label="软件产品" prop="product_name">
-          <el-input v-model="applyForm.product_name" placeholder="如：无纸化病案归档系统" />
+          <el-select
+            v-model="applyForm.product_name"
+            filterable
+            allow-create
+            default-first-option
+            placeholder="选择已有产品或输入新产品名称"
+            style="width: 100%"
+          >
+            <el-option v-for="name in productNames" :key="name" :label="name" :value="name" />
+          </el-select>
         </el-form-item>
         <el-form-item label="开始日期" prop="start_date">
           <el-date-picker
@@ -139,13 +163,14 @@
             value-format="YYYY-MM-DD"
           />
         </el-form-item>
-        <el-form-item label="有效期" prop="duration_months">
-          <el-select v-model="applyForm.duration_months" style="width: 100%">
-            <el-option label="3 个月" :value="3" />
-            <el-option label="6 个月" :value="6" />
-            <el-option label="12 个月" :value="12" />
-            <el-option label="24 个月" :value="24" />
-            <el-option label="36 个月" :value="36" />
+        <el-form-item label="有效期" prop="validity">
+          <el-select v-model="applyForm.validity" style="width: 100%">
+            <el-option label="3 个月" value="3" />
+            <el-option label="6 个月" value="6" />
+            <el-option label="12 个月" value="12" />
+            <el-option label="24 个月" value="24" />
+            <el-option label="36 个月" value="36" />
+            <el-option label="永久有效" value="permanent" />
           </el-select>
         </el-form-item>
         <el-form-item label="截止日期">
@@ -182,7 +207,7 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
-import { getCertificates, createCertificate, approveCertificate, rejectCertificate, revokeCertificate, renewCertificate, downloadCertificate } from '@/api/certificate'
+import { getCertificates, getCertificateProducts, createCertificate, approveCertificate, rejectCertificate, revokeCertificate, renewCertificate, downloadCertificate } from '@/api/certificate'
 import { getCustomers } from '@/api/customer'
 
 const loading = ref(false)
@@ -195,18 +220,22 @@ const activeTab = ref('all')
 
 const tableData = ref([])
 const customers = ref([])
+const productNames = ref([])
 const pagination = reactive({ page: 1, page_size: 20, total: 0 })
 
 const searchForm = reactive({
   status: '',
   search: '',
+  product_name: '',
 })
 
 const applyForm = reactive({
+  customer_mode: 'linked',
   customer_id: '',
+  customer_name: '',
   product_name: '',
   start_date: new Date().toISOString().split('T')[0],
-  duration_months: 12,
+  validity: '12',
 })
 
 const rejectForm = reactive({
@@ -216,8 +245,10 @@ const rejectForm = reactive({
 
 const applyRules = {
   customer_id: [{ required: true, message: '请选择医院客户', trigger: 'change' }],
+  customer_name: [{ required: true, message: '请输入医院或机构名称', trigger: 'blur' }],
   product_name: [{ required: true, message: '请输入软件产品名称', trigger: 'blur' }],
   start_date: [{ required: true, message: '请选择开始日期', trigger: 'change' }],
+  validity: [{ required: true, message: '请选择有效期', trigger: 'change' }],
 }
 
 const rejectRules = {
@@ -226,8 +257,9 @@ const rejectRules = {
 
 const computedEndDate = computed(() => {
   if (!applyForm.start_date) return ''
+  if (applyForm.validity === 'permanent') return '永久有效'
   const d = new Date(applyForm.start_date)
-  d.setMonth(d.getMonth() + applyForm.duration_months)
+  d.setMonth(d.getMonth() + Number(applyForm.validity))
   return d.toISOString().split('T')[0]
 })
 
@@ -239,6 +271,7 @@ const loadCertificates = async () => {
     if (tabStatus !== 'all') params.status = tabStatus
     if (searchForm.status) params.status = searchForm.status
     if (searchForm.search) params.search = searchForm.search
+    if (searchForm.product_name) params.product_name = searchForm.product_name
     const res = await getCertificates(params)
     tableData.value = res.items
     pagination.total = res.total
@@ -255,6 +288,14 @@ const loadCustomers = async () => {
     const res = await getCustomers({ page: 1, page_size: 100 })
     customers.value = res.items || []
   } catch { /* ignore */ }
+}
+
+const loadProductNames = async () => {
+  try {
+    productNames.value = await getCertificateProducts()
+  } catch {
+    productNames.value = []
+  }
 }
 
 const getDaysRemaining = (row) => {
@@ -276,7 +317,7 @@ const getDaysColor = (row) => {
 }
 
 const getStatusType = (row) => {
-  if (row.status === 'active' && getDaysRemaining(row) <= 30 && getDaysRemaining(row) > 0) return 'warning'
+  if (!row.is_permanent && row.status === 'active' && getDaysRemaining(row) <= 30 && getDaysRemaining(row) > 0) return 'warning'
   const map = {
     pending: 'warning', approved: 'primary', active: 'success',
     expired: 'danger', rejected: 'info', revoked: 'info',
@@ -285,7 +326,7 @@ const getStatusType = (row) => {
 }
 
 const getStatusLabel = (row) => {
-  if (row.status === 'active' && getDaysRemaining(row) <= 30 && getDaysRemaining(row) > 0) return '即将过期'
+  if (!row.is_permanent && row.status === 'active' && getDaysRemaining(row) <= 30 && getDaysRemaining(row) > 0) return '即将过期'
   const map = {
     pending: '待审核', approved: '已审核', active: '已签发',
     expired: '已过期', rejected: '已驳回', revoked: '已吊销',
@@ -308,16 +349,19 @@ const handleSearch = () => {
 const handleReset = () => {
   searchForm.status = ''
   searchForm.search = ''
+  searchForm.product_name = ''
   activeTab.value = 'all'
   handleSearch()
 }
 
 const openApplyDialog = () => {
   showApplyDrawer.value = true
+  applyForm.customer_mode = 'linked'
   applyForm.customer_id = ''
+  applyForm.customer_name = ''
   applyForm.product_name = ''
   applyForm.start_date = new Date().toISOString().split('T')[0]
-  applyForm.duration_months = 12
+  applyForm.validity = '12'
 }
 
 const handleApplySubmit = async () => {
@@ -326,10 +370,18 @@ const handleApplySubmit = async () => {
     if (!valid) return
     submitting.value = true
     try {
-      await createCertificate({ ...applyForm })
+      await createCertificate({
+        customer_id: applyForm.customer_mode === 'linked' ? applyForm.customer_id : null,
+        customer_name: applyForm.customer_mode === 'manual' ? applyForm.customer_name : null,
+        product_name: applyForm.product_name,
+        start_date: applyForm.start_date,
+        duration_months: applyForm.validity === 'permanent' ? 12 : Number(applyForm.validity),
+        is_permanent: applyForm.validity === 'permanent',
+      })
       ElMessage.success('证书申请已提交')
       showApplyDrawer.value = false
       loadCertificates()
+      loadProductNames()
     } catch (e) {
       ElMessage.error(e.response?.data?.detail || '提交失败')
     } finally {
@@ -362,7 +414,7 @@ const handleRejectSubmit = async () => {
 const handleApprove = async (row) => {
   const level = row.status === 'approved' ? '签发证书' : '通过申请'
   const msg = row.status === 'approved'
-    ? '确认签发该证书吗？将生成 RSA 密钥对和 X.509 数字证书。'
+    ? '确认签发该许可证吗？系统将使用已导入的固定签发私钥生成 license.lic。'
     : '确认通过该申请吗？'
   try {
     await ElMessageBox.confirm(msg, '确认操作', {
@@ -397,7 +449,9 @@ const handleDownload = async (row) => {
     const url = window.URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `certificate_${row.cert_serial}.zip`
+    a.download = row.license_version
+      ? 'license.lic'
+      : `certificate_${row.cert_serial}.zip`
     a.click()
     window.URL.revokeObjectURL(url)
     ElMessage.success('下载成功')
@@ -424,6 +478,7 @@ const handleRenew = async (row) => {
 onMounted(() => {
   loadCertificates()
   loadCustomers()
+  loadProductNames()
 })
 </script>
 
