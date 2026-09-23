@@ -55,7 +55,10 @@ async def _run(apply: bool) -> int:
     async with async_session_maker() as session:
         key = (
             await session.execute(
-                select(CertificateSigningKey).where(CertificateSigningKey.is_active == True)
+                select(CertificateSigningKey)
+                .where(CertificateSigningKey.is_active == True)
+                .order_by(CertificateSigningKey.imported_at.desc())
+                .limit(1)
             )
         ).scalar_one_or_none()
         if not key:

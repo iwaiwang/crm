@@ -266,7 +266,7 @@
                   />
                   <el-button type="primary" plain @click="addCertificateProduct">添加</el-button>
                 </div>
-                <div class="form-tip">这里维护证书申请中的常用产品；申请时仍可直接输入未配置的新产品名称。</div>
+                <div class="form-tip">这里维护证书申请中的常用产品；只有在此配置了产品代码的产品，才能在申请时被选择。</div>
               </div>
             </el-form-item>
             <template v-if="isAdmin">

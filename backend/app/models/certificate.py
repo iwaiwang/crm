@@ -30,7 +30,7 @@ class Certificate(Base):
     reject_reason = Column(Text, nullable=True, comment="驳回原因")
     certificate_pem = Column(Text, nullable=True, comment="旧版 X.509 证书 PEM")
     private_key_pem = Column(Text, nullable=True, comment="旧版 RSA 私钥 PEM（仅用于迁移兼容）")
-    license_version = Column(Integer, nullable=True, comment="许可证格式版本，2 表示固定签发公钥方案")
+    license_version = Column(Integer, nullable=True, comment="许可证信封格式版本；当前签发的证书写 3，旧记录可能为 2")
     license_file = Column(Text, nullable=True, comment="签名后的 license.lic JSON 内容")
     signing_key_id = Column(String(36), nullable=True, comment="签发该许可证的密钥 ID")
     signing_key_fingerprint = Column(String(120), nullable=True, comment="签发公钥 SHA-256 指纹")

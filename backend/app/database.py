@@ -95,6 +95,91 @@ async def auto_migrate_columns():
                 conn.commit()
                 conn.close()
 
+    # certificates.customer_id 旧表为 NOT NULL；重建一次以支持手动医院名称。
+    _migrate_certificate_customer_optional(db_path)
+
+
+def _migrate_certificate_customer_optional(db_path):
+    """允许证书不关联 customers，并为历史记录保存医院名称快照。"""
+    import sqlite3
+
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    cursor.execute("PRAGMA table_info(certificates)")
+    table_info = cursor.fetchall()
+    customer_id_info = next((row for row in table_info if row[1] == "customer_id"), None)
+    if not customer_id_info or customer_id_info[3] == 0:
+        conn.close()
+        return
+
+    print("[MIGRATE] Making certificates.customer_id optional and preserving hospital names")
+    try:
+        cursor.execute("PRAGMA foreign_keys = OFF")
+        cursor.execute("BEGIN IMMEDIATE")
+        cursor.execute("""
+            CREATE TABLE certificates_new (
+                id VARCHAR(36) NOT NULL PRIMARY KEY,
+                cert_serial VARCHAR(40) UNIQUE,
+                customer_id VARCHAR(36),
+                customer_name VARCHAR(200) NOT NULL,
+                product_name VARCHAR(200) NOT NULL,
+                product_code VARCHAR(50),
+                start_date DATE NOT NULL,
+                end_date DATE NOT NULL,
+                is_permanent BOOLEAN NOT NULL DEFAULT 0,
+                status VARCHAR(20),
+                applicant_id VARCHAR(36) NOT NULL,
+                approver_id VARCHAR(36),
+                final_approver_id VARCHAR(36),
+                reject_reason TEXT,
+                certificate_pem TEXT,
+                private_key_pem TEXT,
+                license_version INTEGER,
+                license_file TEXT,
+                signing_key_id VARCHAR(36),
+                signing_key_fingerprint VARCHAR(120),
+                issued_at DATETIME,
+                expires_at DATETIME,
+                revoked_at DATETIME,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY(customer_id) REFERENCES customers(id),
+                FOREIGN KEY(applicant_id) REFERENCES users(id),
+                FOREIGN KEY(approver_id) REFERENCES users(id),
+                FOREIGN KEY(final_approver_id) REFERENCES users(id)
+            )
+        """)
+        cursor.execute("""
+            INSERT INTO certificates_new (
+                id, cert_serial, customer_id, customer_name, product_name,
+                product_code, start_date, end_date, is_permanent, status, applicant_id,
+                approver_id, final_approver_id, reject_reason, certificate_pem,
+                private_key_pem, license_version, license_file, signing_key_id,
+                signing_key_fingerprint, issued_at, expires_at, revoked_at,
+                created_at, updated_at
+            )
+            SELECT
+                c.id, c.cert_serial, c.customer_id,
+                COALESCE(NULLIF(TRIM(c.customer_name), ''),
+                    (SELECT name FROM customers WHERE id = c.customer_id), ''),
+                c.product_name, c.product_code, c.start_date, c.end_date,
+                COALESCE(c.is_permanent, 0), c.status, c.applicant_id,
+                c.approver_id, c.final_approver_id, c.reject_reason,
+                c.certificate_pem, c.private_key_pem, c.license_version,
+                c.license_file, c.signing_key_id, c.signing_key_fingerprint,
+                c.issued_at, c.expires_at, c.revoked_at, c.created_at, c.updated_at
+            FROM certificates c
+        """)
+        cursor.execute("DROP TABLE certificates")
+        cursor.execute("ALTER TABLE certificates_new RENAME TO certificates")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cursor.execute("PRAGMA foreign_keys = ON")
+        conn.close()
+
 
 def _migrate_customer_contacts(db_path):
     """将 customers 表上的旧 contact/phone/email 列迁移到 customer_contacts 表"""
