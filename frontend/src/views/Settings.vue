@@ -239,6 +239,83 @@
               </el-select>
               <div class="form-tip">管理员始终可以进行二级审批；这里选择的用户即使不是管理员，也可以签发证书（approved→active）。</div>
             </el-form-item>
+            <el-form-item label="软件产品名称">
+              <div class="certificate-products-box">
+                <div class="payer-companies-list">
+                  <div
+                    v-for="(item, index) in certificateForm.product_names"
+                    :key="item.name"
+                    class="product-name-row"
+                  >
+                    <el-input v-model="item.name" placeholder="产品名称（证书上展示）" style="flex: 1" />
+                    <el-input
+                      v-model="item.code"
+                      placeholder="产品代码，如 ofdconvert-standalone"
+                      style="flex: 1"
+                    />
+                    <el-button link type="danger" @click="removeCertificateProduct(index)">删除</el-button>
+                  </div>
+                </div>
+                <div class="payer-companies-add">
+                  <el-input
+                    v-model="newCertificateProduct"
+                    placeholder="输入产品名称后回车或点击添加"
+                    maxlength="200"
+                    style="width: 360px"
+                    @keyup.enter="addCertificateProduct"
+                  />
+                  <el-button type="primary" plain @click="addCertificateProduct">添加</el-button>
+                </div>
+                <div class="form-tip">这里维护证书申请中的常用产品；申请时仍可直接输入未配置的新产品名称。</div>
+              </div>
+            </el-form-item>
+            <template v-if="isAdmin">
+              <el-divider content-position="left">许可证签发密钥</el-divider>
+              <el-form-item label="密钥状态">
+              <div class="signing-key-status">
+                <el-tag :type="signingKeyStatus.configured ? 'success' : 'danger'">
+                  {{ signingKeyStatus.configured ? '已配置' : '未配置' }}
+                </el-tag>
+                <template v-if="signingKeyStatus.configured">
+                  <span>算法：{{ signingKeyStatus.algorithm }}</span>
+                  <span>导入时间：{{ formatHealthTime(signingKeyStatus.imported_at) }}</span>
+                  <code>{{ signingKeyStatus.fingerprint }}</code>
+                </template>
+              </div>
+              <div class="form-tip">该公钥将内置到各产品程序中；私钥仅在 CRM 内加密保存并用于签发 license.lic。</div>
+              </el-form-item>
+              <el-form-item label="RSA 私钥">
+              <input ref="privateKeyInput" class="key-file-input" type="file" accept=".pem,.key" @change="handlePrivateKeyFile" />
+              <div class="form-tip">支持 PKCS#8 或传统 PEM 私钥，RSA 密钥长度至少 2048 位。</div>
+              </el-form-item>
+              <el-form-item label="RSA 公钥">
+              <input ref="publicKeyInput" class="key-file-input" type="file" accept=".pem,.pub" @change="handlePublicKeyFile" />
+              <div class="form-tip">公钥必须与上面的私钥匹配，系统会在导入时自动校验。</div>
+              </el-form-item>
+              <el-form-item label="私钥密码">
+              <el-input
+                v-model="certificateForm.private_key_password"
+                type="password"
+                show-password
+                clearable
+                placeholder="私钥未加密时留空"
+              />
+              </el-form-item>
+              <el-form-item>
+              <el-button type="warning" @click="handleImportSigningKey" :loading="importingSigningKey">
+                {{ signingKeyStatus.configured ? '更换密钥对' : '导入密钥对' }}
+              </el-button>
+              <el-button v-if="signingKeyStatus.configured" @click="handleDownloadPublicKey">下载公钥</el-button>
+              </el-form-item>
+              <el-alert
+                v-if="signingKeyStatus.configured"
+                title="更换密钥后，使用旧公钥的程序无法验证新许可证；需要同步更新程序内置公钥并重新签发许可证。"
+                type="warning"
+                :closable="false"
+                show-icon
+                style="margin-bottom: 20px"
+              />
+            </template>
             <el-form-item>
               <el-button type="primary" @click="saveCertificateConfig" :loading="saving">保存设置</el-button>
             </el-form-item>
@@ -446,6 +523,7 @@ import { createSetting, getSettings, getCompanyInfo, getUploadDirectory, updateS
 import { migrateReimbursementExpenseCategory } from '@/api/reimbursement'
 import { getAIServiceStatus, saveAiConfig as apiSaveAiConfig } from '@/api/document'
 import { getUserList } from '@/api/user'
+import { downloadSigningPublicKey, getSigningKeyStatus, importSigningKey } from '@/api/certificate'
 
 const activeTab = ref('company')
 const saving = ref(false)
@@ -461,6 +539,25 @@ const cleaning = ref(false)
 const loadingDisk = ref(false)
 const backingUp = ref(false)
 const users = ref([])
+const currentUser = (() => {
+  try {
+    return JSON.parse(localStorage.getItem('user') || '{}')
+  } catch {
+    return {}
+  }
+})()
+const isAdmin = computed(() => currentUser.role === 'admin')
+const importingSigningKey = ref(false)
+const privateKeyFile = ref(null)
+const publicKeyFile = ref(null)
+const privateKeyInput = ref(null)
+const publicKeyInput = ref(null)
+const signingKeyStatus = reactive({
+  configured: false,
+  algorithm: '',
+  fingerprint: '',
+  imported_at: null,
+})
 const diskUsage = reactive({
   db_size: 0,
   uploads_size: 0,
@@ -514,7 +611,101 @@ const reimbursementForm = reactive({
 const certificateForm = reactive({
   first_approver_id: '',
   second_approver_id: '',
+  product_names: [],
+  private_key_password: '',
 })
+
+const newCertificateProduct = ref('')
+
+const addCertificateProduct = () => {
+  const name = (newCertificateProduct.value || '').trim()
+  if (!name) return
+  if (certificateForm.product_names.some(entry => entry.name === name)) {
+    ElMessage.warning('该产品名称已存在')
+    return
+  }
+  certificateForm.product_names.push({ name, code: '' })
+  newCertificateProduct.value = ''
+}
+
+const removeCertificateProduct = (index) => {
+  certificateForm.product_names.splice(index, 1)
+}
+
+const handlePrivateKeyFile = (event) => {
+  privateKeyFile.value = event.target.files?.[0] || null
+}
+
+const handlePublicKeyFile = (event) => {
+  publicKeyFile.value = event.target.files?.[0] || null
+}
+
+const loadSigningKeyStatus = async () => {
+  try {
+    const status = await getSigningKeyStatus()
+    Object.assign(signingKeyStatus, status)
+  } catch (error) {
+    if (!isAuthError(error)) {
+      console.error('加载签发密钥状态失败:', error)
+    }
+  }
+}
+
+const handleImportSigningKey = async () => {
+  if (!privateKeyFile.value || !publicKeyFile.value) {
+    ElMessage.warning('请选择匹配的 RSA 私钥和公钥文件')
+    return
+  }
+
+  let replaceExisting = false
+  if (signingKeyStatus.configured) {
+    try {
+      await ElMessageBox.confirm(
+        '更换密钥后，旧程序无法验证新许可证。请确认已经安排更新所有产品中的内置公钥。',
+        '确认更换签发密钥',
+        { confirmButtonText: '确认更换', cancelButtonText: '取消', type: 'warning' }
+      )
+      replaceExisting = true
+    } catch {
+      return
+    }
+  }
+
+  importingSigningKey.value = true
+  try {
+    const formData = new FormData()
+    formData.append('private_key', privateKeyFile.value)
+    formData.append('public_key', publicKeyFile.value)
+    formData.append('private_key_password', certificateForm.private_key_password || '')
+    formData.append('replace_existing', String(replaceExisting))
+    const status = await importSigningKey(formData)
+    Object.assign(signingKeyStatus, status)
+    certificateForm.private_key_password = ''
+    privateKeyFile.value = null
+    publicKeyFile.value = null
+    if (privateKeyInput.value) privateKeyInput.value.value = ''
+    if (publicKeyInput.value) publicKeyInput.value.value = ''
+    ElMessage.success('签发密钥对导入成功')
+  } catch (error) {
+    ElMessage.error(error.response?.data?.detail || '密钥对导入失败')
+  } finally {
+    importingSigningKey.value = false
+  }
+}
+
+const handleDownloadPublicKey = async () => {
+  try {
+    const blob = await downloadSigningPublicKey()
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'license_public_key.pem'
+    link.click()
+    window.URL.revokeObjectURL(url)
+  } catch (error) {
+    ElMessage.error(error.response?.data?.detail || '公钥下载失败')
+  }
+}
 
 const newPayerCompany = ref('')
 const newExpenseCategory = ref('')
@@ -662,6 +853,22 @@ const loadSettings = async () => {
     const certSecondApproverSetting = response.items?.find(item => item.key === 'cert_second_approver_id')
     if (certSecondApproverSetting) {
       certificateForm.second_approver_id = certSecondApproverSetting.value || ''
+    }
+    const certProductNamesSetting = response.items?.find(item => item.key === 'cert_product_names')
+    try {
+      const parsed = JSON.parse(certProductNamesSetting?.value || '[]')
+      certificateForm.product_names = Array.isArray(parsed)
+        ? parsed
+            .map(entry => {
+              if (entry && typeof entry === 'object') {
+                return { name: String(entry.name ?? '').trim(), code: String(entry.code ?? '').trim() }
+              }
+              return { name: String(entry ?? '').trim(), code: '' }
+            })
+            .filter(entry => entry.name)
+        : []
+    } catch {
+      certificateForm.product_names = []
     }
 
     // 查找文件目录设置
@@ -966,6 +1173,12 @@ const saveCertificateConfig = async () => {
       is_public: false,
       value_type: 'string',
     })
+    await upsertSetting('cert_product_names', {
+      value: JSON.stringify(certificateForm.product_names),
+      description: '证书管理中的软件产品名称与产品代码列表',
+      is_public: false,
+      value_type: 'json',
+    })
     ElMessage.success('证书设置保存成功')
   } catch (error) {
     console.error('保存证书设置失败:', error)
@@ -1054,6 +1267,7 @@ const handleBackup = async () => {
 onMounted(() => {
   loadSettings()
   loadUsers()
+  if (isAdmin.value) loadSigningKeyStatus()
   checkAiService()
   loadDiskUsage()
 })
@@ -1079,6 +1293,27 @@ onMounted(() => {
   font-size: 12px;
   color: #909399;
   margin-top: 5px;
+}
+
+.signing-key-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+}
+
+.signing-key-status code {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: #606266;
+}
+
+.key-file-input {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
 }
 
 :deep(.el-tabs__content) {
@@ -1158,6 +1393,10 @@ onMounted(() => {
   width: 100%;
 }
 
+.certificate-products-box {
+  width: 100%;
+}
+
 .payer-companies-list {
   min-height: 32px;
   padding: 8px;
@@ -1171,6 +1410,13 @@ onMounted(() => {
   display: flex;
   gap: 10px;
   align-items: center;
+}
+
+.product-name-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
 }
 
 .expense-categories-box {
