@@ -15,6 +15,8 @@ def _cert(**overrides):
         start_date=datetime.date(2026, 9, 23),
         end_date=datetime.date(2027, 9, 23),
         is_permanent=False,
+        machine_binding=None,
+        machine_codes=None,
     )
     base.update(overrides)
     return SimpleNamespace(**base)
@@ -84,3 +86,81 @@ def test_serializes_to_expected_json_shape():
     assert "无纸化" not in raw  # 确认没有混入旧键
     assert "key_fingerprint" not in raw
     assert "is_permanent" not in raw
+
+
+def test_unbound_certificate_omits_binding_keys_entirely():
+    claims = build_license_claims(_cert(), _key(), ISSUED_AT)
+
+    assert "machineBinding" not in claims
+    assert "machineCodes" not in claims
+
+
+def test_explicit_none_binding_also_omits_keys():
+    claims = build_license_claims(_cert(machine_binding="none"), _key(), ISSUED_AT)
+
+    assert "machineBinding" not in claims
+    assert "machineCodes" not in claims
+
+
+def test_strict_binding_emits_binding_and_codes():
+    claims = build_license_claims(
+        _cert(machine_binding="strict", machine_codes='["ABC123", "def456"]'),
+        _key(),
+        ISSUED_AT,
+    )
+
+    assert claims["machineBinding"] == "strict"
+    assert claims["machineCodes"] == ["ABC123", "def456"]
+
+
+def test_strict_binding_normalizes_codes():
+    claims = build_license_claims(
+        _cert(machine_binding="strict", machine_codes='[" abc ", "ABC", "def"]'),
+        _key(),
+        ISSUED_AT,
+    )
+
+    assert claims["machineCodes"] == ["abc", "def"]
+
+
+def test_strict_binding_without_codes_is_rejected():
+    with pytest.raises(ValueError, match="机器码"):
+        build_license_claims(_cert(machine_binding="strict", machine_codes=None), _key(), ISSUED_AT)
+
+
+def test_strict_binding_with_only_blank_codes_is_rejected():
+    with pytest.raises(ValueError, match="机器码"):
+        build_license_claims(
+            _cert(machine_binding="strict", machine_codes='["  ", ""]'), _key(), ISSUED_AT
+        )
+
+
+def test_unknown_binding_value_is_rejected():
+    with pytest.raises(ValueError, match="绑定方式"):
+        build_license_claims(_cert(machine_binding="loose"), _key(), ISSUED_AT)
+
+
+def test_binding_value_is_case_and_space_insensitive():
+    claims = build_license_claims(
+        _cert(machine_binding="  STRICT  ", machine_codes='["A"]'), _key(), ISSUED_AT
+    )
+
+    assert claims["machineBinding"] == "strict"
+
+
+def test_certificate_without_binding_attributes_is_tolerated():
+    """回填脚本与测试会用不含这两个属性的对象；缺属性必须等同「不绑定」，不得抛错。"""
+    bare = SimpleNamespace(
+        id="cert-bare",
+        customer_id=None,
+        customer_name="测试医院",
+        product_code="ofdconvert-standalone",
+        start_date=datetime.date(2026, 1, 1),
+        end_date=datetime.date(2027, 1, 1),
+        is_permanent=False,
+    )
+
+    claims = build_license_claims(bare, _key(), ISSUED_AT)
+
+    assert "machineBinding" not in claims
+    assert "machineCodes" not in claims
