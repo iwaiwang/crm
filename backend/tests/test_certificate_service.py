@@ -124,7 +124,9 @@ async def test_final_approval_uses_active_fixed_signing_key():
         )
         certificate = Certificate(
             customer_id=customer.id,
+            customer_name="测试医院",
             product_name="病案系统",
+            product_code="ofdconvert-standalone",
             start_date=datetime.date(2026, 1, 1),
             end_date=datetime.date(2027, 1, 1),
             status="approved",
@@ -138,14 +140,14 @@ async def test_final_approval_uses_active_fixed_signing_key():
             await session.execute(select(Certificate).where(Certificate.id == certificate.id))
         ).scalar_one()
 
-        assert response.license_version == 2
+        assert response.license_version == 3
         assert stored.private_key_pem is None
         assert stored.certificate_pem is None
         payload = certificate_service.verify_license_file(
             stored.license_file, imported["public_key_pem"]
         )
-        assert payload["product_name"] == "病案系统"
-        assert payload["customer_name"] == "测试医院"
+        assert payload["product"] == "ofdconvert-standalone"
+        assert payload["customerName"] == "测试医院"
 
     await engine.dispose()
 
@@ -168,3 +170,41 @@ def test_envelope_uses_unpadded_base64url():
         assert "=" not in value, f"{field} 含填充"
         # 无填充的 URL-safe 串必须能被标准 urlsafe 解码器（补齐后）解出
         certificate_service.decode_license_field(value)
+
+
+def test_issued_license_payload_matches_license_claims():
+    """签发结果必须是 LicenseClaims 形状，且日期可被 Java Instant.parse 解析。"""
+    import datetime as dt
+    import re
+
+    private_pem, public_pem = _pem_pair()
+    imported = certificate_service.import_signing_key_pair(private_pem, public_pem)
+    from app.services.license_claims import build_license_claims
+    from types import SimpleNamespace
+
+    cert = SimpleNamespace(
+        id="cert-1",
+        customer_id="c-1",
+        customer_name="测试医院",
+        product_code="ofdconvert-standalone",
+        start_date=dt.date(2026, 1, 1),
+        end_date=dt.date(2027, 1, 1),
+        is_permanent=False,
+    )
+    key = SimpleNamespace(fingerprint=imported["fingerprint"])
+    issued_at = dt.datetime(2026, 1, 1, 0, 0, 0, tzinfo=dt.timezone.utc)
+
+    claims = build_license_claims(cert, key, issued_at)
+    content = certificate_service.create_license_file(
+        claims, imported["fingerprint"], imported["encrypted_private_key"]
+    )
+    document = json.loads(content)
+    decoded = json.loads(certificate_service.decode_license_field(document["payload"]))
+
+    assert decoded["product"] == "ofdconvert-standalone"
+    assert decoded["notBefore"] == "2026-01-01T00:00:00Z"
+    assert decoded["expiresAt"] == "2027-01-01T23:59:59.999999Z"
+    assert not (set(decoded) & {"serial", "is_permanent", "key_fingerprint"})
+    # Java Instant.parse 只接受完整时刻，纯日期会抛 DateTimeParseException
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z", decoded["notBefore"])
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z", decoded["expiresAt"])

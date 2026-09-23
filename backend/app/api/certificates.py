@@ -28,10 +28,12 @@ from app.schemas.certificate import (
 from app.schemas.setting import SettingKeys
 from app.api.auth import get_current_user
 from app.services.certificate_service import (
+    LICENSE_ENVELOPE_VERSION,
     create_license_file,
     decrypt_private_key,
     import_signing_key_pair,
 )
+from app.services.license_claims import build_license_claims
 
 router = APIRouter()
 
@@ -78,6 +80,7 @@ def _cert_to_response(cert: Certificate, current_user: User) -> CertificateRespo
         customer_id=cert.customer_id,
         customer_name=customer_name,
         product_name=cert.product_name,
+        product_code=cert.product_code,
         start_date=cert.start_date,
         end_date=cert.end_date,
         is_permanent=bool(cert.is_permanent),
@@ -339,6 +342,7 @@ async def create_certificate(
         customer_id=customer.id if customer else None,
         customer_name=customer_name,
         product_name=data.product_name,
+        product_code=data.product_code,
         start_date=data.start_date,
         end_date=end_date,
         is_permanent=data.is_permanent,
@@ -418,21 +422,12 @@ async def approve_certificate(
         if not signing_key:
             raise HTTPException(status_code=400, detail="尚未配置签发密钥，请管理员先在系统设置中导入 RSA 密钥对")
 
-        customer_name = cert.customer_name or (cert.customer.name if cert.customer else "Unknown")
-        issued_at = datetime.now(timezone.utc)
         cert.cert_serial = f"SN-{uuid.uuid4().hex[:16].upper()}"
-        payload = {
-            "license_id": cert.id,
-            "serial": cert.cert_serial,
-            "customer_id": cert.customer_id,
-            "customer_name": customer_name,
-            "product_name": cert.product_name,
-            "key_fingerprint": signing_key.fingerprint,
-            "not_before": cert.start_date.isoformat(),
-            "not_after": None if cert.is_permanent else cert.end_date.isoformat(),
-            "is_permanent": bool(cert.is_permanent),
-            "issued_at": issued_at.isoformat().replace("+00:00", "Z"),
-        }
+        issued_at = datetime.now(timezone.utc)
+        try:
+            payload = build_license_claims(cert, signing_key, issued_at)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         try:
             cert.license_file = create_license_file(
                 payload,
@@ -441,7 +436,7 @@ async def approve_certificate(
             )
         except Exception as exc:
             raise HTTPException(status_code=500, detail="签发私钥无法解密或签名失败，请检查主加密密钥") from exc
-        cert.license_version = 2
+        cert.license_version = LICENSE_ENVELOPE_VERSION
         cert.signing_key_id = signing_key.id
         cert.signing_key_fingerprint = signing_key.fingerprint
         cert.certificate_pem = None
@@ -592,7 +587,7 @@ async def download_certificate(
         raise HTTPException(status_code=404, detail="证书不存在")
     if cert.status != "active":
         raise HTTPException(status_code=400, detail="只能下载已签发的证书")
-    if cert.license_version == 2 and cert.license_file:
+    if cert.license_file:
         return Response(
             content=cert.license_file.encode("utf-8"),
             media_type="application/octet-stream",
