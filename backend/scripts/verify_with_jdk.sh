@@ -3,8 +3,9 @@
 set -euo pipefail
 
 LICENSE_CORE="${LICENSE_CORE:-$HOME/.superset/worktrees/ofdrw/feat-standalone-server/ofdconvert-license-core}"
-LICENSE_FILE="${1:?用法: verify_with_jdk.sh <license.lic> <public_key.pem>}"
-PUBLIC_KEY="${2:?用法: verify_with_jdk.sh <license.lic> <public_key.pem>}"
+LICENSE_FILE="${1:?用法: verify_with_jdk.sh <license.lic> <public_key.pem> [machine_code]}"
+PUBLIC_KEY="${2:?用法: verify_with_jdk.sh <license.lic> <public_key.pem> [machine_code]}"
+MACHINE_CODE="${3:-UNUSED}"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
@@ -27,13 +28,14 @@ import java.util.Base64;
 
 public class V {
   public static void main(String[] a) throws Exception {
+    String machineCode = a.length > 2 ? a[2] : "UNUSED";
     String body = Files.readString(Path.of(a[1]))
         .replaceAll("-----[^-]+-----", "").replaceAll("\\s", "");
     PublicKey key = KeyFactory.getInstance("RSA")
         .generatePublic(new X509EncodedKeySpec(Base64.getDecoder().decode(body)));
     var mapper = new ObjectMapper();
     var snapshot = new LicenseVerifier(mapper)
-        .verify(Files.readAllBytes(Path.of(a[0])), key, "UNUSED", Instant.now());
+        .verify(Files.readAllBytes(Path.of(a[0])), key, machineCode, Instant.now());
     // LicenseSnapshot 未覆写 toString()：直接打印只得到对象哈希（LicenseSnapshot@xxxx），
     // 有效与无效快照的输出完全相同，无法作为验收依据。故显式打印 state/message/claims，
     // 并在非 VALID 时以退出码 1 失败——脚本的 `set -e` 会让 CI 真正红掉。
@@ -49,4 +51,4 @@ public class V {
 }
 JAVA
 
-java -cp "$CP" "$WORK/V.java" "$LICENSE_FILE" "$PUBLIC_KEY"
+java -cp "$CP" "$WORK/V.java" "$LICENSE_FILE" "$PUBLIC_KEY" "$MACHINE_CODE"
