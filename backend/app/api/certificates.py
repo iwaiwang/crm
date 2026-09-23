@@ -1,17 +1,20 @@
 """数字证书管理 API"""
 import io
+import json
+import uuid
 import zipfile
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_
+from sqlalchemy import select, func, and_, or_
 from sqlalchemy.orm import selectinload
 from typing import Optional
 
 from app.database import get_db
 from app.models.certificate import Certificate
+from app.models.certificate_signing_key import CertificateSigningKey
 from app.models.customer import Customer
 from app.models.setting import Setting
 from app.models.user import User
@@ -20,10 +23,15 @@ from app.schemas.certificate import (
     CertificateReject,
     CertificateResponse,
     CertificateListResponse,
+    SigningKeyStatus,
 )
 from app.schemas.setting import SettingKeys
 from app.api.auth import get_current_user
-from app.services.certificate_service import generate_certificate, decrypt_private_key
+from app.services.certificate_service import (
+    create_license_file,
+    decrypt_private_key,
+    import_signing_key_pair,
+)
 
 router = APIRouter()
 
@@ -50,11 +58,11 @@ async def _can_second_approve(db: AsyncSession, user: User) -> bool:
 
 def _cert_to_response(cert: Certificate, current_user: User) -> CertificateResponse:
     """将模型转换为响应，计算 can_approve / can_final_approve"""
-    customer_name = ""
+    customer_name = cert.customer_name or ""
     applicant_name = ""
     approver_name = ""
     final_approver_name = ""
-    if cert.customer:
+    if not customer_name and cert.customer:
         customer_name = cert.customer.name
     if cert.applicant:
         applicant_name = cert.applicant.username
@@ -72,6 +80,7 @@ def _cert_to_response(cert: Certificate, current_user: User) -> CertificateRespo
         product_name=cert.product_name,
         start_date=cert.start_date,
         end_date=cert.end_date,
+        is_permanent=bool(cert.is_permanent),
         status=cert.status,
         applicant_id=cert.applicant_id,
         applicant_name=applicant_name,
@@ -83,6 +92,8 @@ def _cert_to_response(cert: Certificate, current_user: User) -> CertificateRespo
         issued_at=cert.issued_at,
         expires_at=cert.expires_at,
         revoked_at=cert.revoked_at,
+        license_version=cert.license_version,
+        signing_key_fingerprint=cert.signing_key_fingerprint,
         can_approve=is_admin and cert.status == "pending",
         can_final_approve=is_admin and cert.status == "approved",
         created_at=cert.created_at,
@@ -96,6 +107,7 @@ async def get_certificates(
     page_size: int = Query(20, ge=1, le=100),
     status: Optional[str] = None,
     search: Optional[str] = None,
+    product_name: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -125,12 +137,15 @@ async def get_certificates(
         subq = select(Customer.id).where(Customer.name.contains(search))
         result = await db.execute(subq)
         customer_ids = [r[0] for r in result.all()]
+        conditions = [Certificate.customer_name.contains(search)]
         if customer_ids:
-            query = query.where(Certificate.customer_id.in_(customer_ids))
-            count_q = count_q.where(Certificate.customer_id.in_(customer_ids))
-        else:
-            query = query.where(Certificate.customer_id == None)
-            count_q = count_q.where(Certificate.customer_id == None)
+            conditions.append(Certificate.customer_id.in_(customer_ids))
+        query = query.where(or_(*conditions))
+        count_q = count_q.where(or_(*conditions))
+
+    if product_name:
+        query = query.where(Certificate.product_name == product_name)
+        count_q = count_q.where(Certificate.product_name == product_name)
 
     total_result = await db.execute(count_q)
     total = total_result.scalar()
@@ -145,6 +160,154 @@ async def get_certificates(
     return CertificateListResponse(total=total, items=items)
 
 
+@router.get("/products", response_model=list[str])
+async def get_certificate_products(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """返回证书记录中使用过的产品名称，供列表分类筛选。"""
+    result = await db.execute(
+        select(Certificate.product_name)
+        .where(Certificate.product_name.isnot(None))
+        .distinct()
+        .order_by(Certificate.product_name)
+    )
+    names = {name.strip() for name in result.scalars().all() if name and name.strip()}
+    setting_result = await db.execute(
+        select(Setting.value).where(Setting.key == SettingKeys.CERT_PRODUCT_NAMES)
+    )
+    raw = setting_result.scalar_one_or_none()
+    if raw:
+        try:
+            configured = json.loads(raw)
+            if isinstance(configured, list):
+                names.update(str(name).strip() for name in configured if str(name).strip())
+        except (json.JSONDecodeError, TypeError):
+            pass
+    return sorted(names)
+
+
+def _require_admin(user: User) -> None:
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="仅管理员可管理许可证签发密钥")
+
+
+async def _get_active_signing_key(db: AsyncSession) -> Optional[CertificateSigningKey]:
+    result = await db.execute(
+        select(CertificateSigningKey)
+        .where(CertificateSigningKey.is_active == True)
+        .order_by(CertificateSigningKey.imported_at.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+def _signing_key_status(key: Optional[CertificateSigningKey]) -> SigningKeyStatus:
+    if not key:
+        return SigningKeyStatus(configured=False)
+    return SigningKeyStatus(
+        configured=True,
+        id=key.id,
+        name=key.name,
+        algorithm=key.algorithm,
+        fingerprint=key.fingerprint,
+        imported_at=key.imported_at,
+    )
+
+
+@router.get("/signing-key/status", response_model=SigningKeyStatus)
+async def get_signing_key_status(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_admin(current_user)
+    return _signing_key_status(await _get_active_signing_key(db))
+
+
+@router.post("/signing-key/import", response_model=SigningKeyStatus)
+async def import_certificate_signing_key(
+    private_key: UploadFile = File(...),
+    public_key: UploadFile = File(...),
+    private_key_password: str = Form(""),
+    replace_existing: bool = Form(False),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """管理员导入固定 RSA 密钥对。接口永不返回私钥内容。"""
+    _require_admin(current_user)
+    private_bytes = await private_key.read()
+    public_bytes = await public_key.read()
+    if len(private_bytes) > 64 * 1024 or len(public_bytes) > 64 * 1024:
+        raise HTTPException(status_code=400, detail="密钥文件不能超过 64KB")
+
+    active_result = await db.execute(
+        select(CertificateSigningKey).where(CertificateSigningKey.is_active == True)
+    )
+    active_keys = list(active_result.scalars().all())
+    if active_keys and not replace_existing:
+        raise HTTPException(status_code=409, detail="系统已配置签发密钥；如需更换，请确认替换现有密钥")
+
+    try:
+        parsed = import_signing_key_pair(
+            private_bytes,
+            public_bytes,
+            private_key_password or None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    now = datetime.now(timezone.utc)
+    result = await db.execute(
+        select(CertificateSigningKey).where(
+            CertificateSigningKey.fingerprint == parsed["fingerprint"]
+        )
+    )
+    key = result.scalar_one_or_none()
+
+    for active_key in active_keys:
+        active_key.is_active = False
+        active_key.retired_at = now
+
+    if key:
+        key.public_key_pem = parsed["public_key_pem"]
+        key.encrypted_private_key = parsed["encrypted_private_key"]
+        key.algorithm = parsed["algorithm"]
+        key.imported_by_id = current_user.id
+        key.imported_at = now
+        key.retired_at = None
+        key.is_active = True
+    else:
+        key = CertificateSigningKey(
+            algorithm=parsed["algorithm"],
+            public_key_pem=parsed["public_key_pem"],
+            encrypted_private_key=parsed["encrypted_private_key"],
+            fingerprint=parsed["fingerprint"],
+            imported_by_id=current_user.id,
+            is_active=True,
+        )
+        db.add(key)
+
+    await db.commit()
+    await db.refresh(key)
+    return _signing_key_status(key)
+
+
+@router.get("/signing-key/public-key")
+async def download_signing_public_key(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_admin(current_user)
+    key = await _get_active_signing_key(db)
+    if not key:
+        raise HTTPException(status_code=404, detail="尚未配置签发密钥")
+    return Response(
+        content=key.public_key_pem,
+        media_type="application/x-pem-file",
+        headers={"Content-Disposition": 'attachment; filename="license_public_key.pem"'},
+    )
+
+
 @router.post("", response_model=CertificateResponse)
 async def create_certificate(
     data: CertificateCreate,
@@ -154,18 +317,31 @@ async def create_certificate(
     """申请证书 (status=pending)"""
     from datetime import timedelta
 
-    start = data.start_date
-    end_month = start.month + data.duration_months
-    end_year = start.year + (end_month - 1) // 12
-    end_month = ((end_month - 1) % 12) + 1
-    end_day = min(start.day, 28)
-    end_date = date(end_year, end_month, end_day)
+    customer = None
+    if data.customer_id:
+        customer_result = await db.execute(select(Customer).where(Customer.id == data.customer_id))
+        customer = customer_result.scalar_one_or_none()
+        if not customer:
+            raise HTTPException(status_code=400, detail="关联的医院客户不存在")
+
+    customer_name = customer.name if customer else data.customer_name
+    if data.is_permanent:
+        end_date = date(9999, 12, 31)
+    else:
+        start = data.start_date
+        end_month = start.month + data.duration_months
+        end_year = start.year + (end_month - 1) // 12
+        end_month = ((end_month - 1) % 12) + 1
+        end_day = min(start.day, 28)
+        end_date = date(end_year, end_month, end_day)
 
     cert = Certificate(
-        customer_id=data.customer_id,
+        customer_id=customer.id if customer else None,
+        customer_name=customer_name,
         product_name=data.product_name,
         start_date=data.start_date,
         end_date=end_date,
+        is_permanent=data.is_permanent,
         status="pending",
         applicant_id=current_user.id,
     )
@@ -238,20 +414,42 @@ async def approve_certificate(
         if not await _can_second_approve(db, current_user):
             raise HTTPException(status_code=403, detail="无二级审批权限")
 
-        customer_name = cert.customer.name if cert.customer else "Unknown"
-        gen_result = generate_certificate(
-            customer_name=customer_name,
-            product_name=cert.product_name,
-            start_date=cert.start_date,
-            end_date=cert.end_date,
-        )
-        cert.cert_serial = gen_result["serial"]
-        cert.certificate_pem = gen_result["cert_pem"]
-        cert.private_key_pem = gen_result["encrypted_key_pem"]
+        signing_key = await _get_active_signing_key(db)
+        if not signing_key:
+            raise HTTPException(status_code=400, detail="尚未配置签发密钥，请管理员先在系统设置中导入 RSA 密钥对")
+
+        customer_name = cert.customer_name or (cert.customer.name if cert.customer else "Unknown")
+        issued_at = datetime.now(timezone.utc)
+        cert.cert_serial = f"SN-{uuid.uuid4().hex[:16].upper()}"
+        payload = {
+            "license_id": cert.id,
+            "serial": cert.cert_serial,
+            "customer_id": cert.customer_id,
+            "customer_name": customer_name,
+            "product_name": cert.product_name,
+            "key_fingerprint": signing_key.fingerprint,
+            "not_before": cert.start_date.isoformat(),
+            "not_after": None if cert.is_permanent else cert.end_date.isoformat(),
+            "is_permanent": bool(cert.is_permanent),
+            "issued_at": issued_at.isoformat().replace("+00:00", "Z"),
+        }
+        try:
+            cert.license_file = create_license_file(
+                payload,
+                signing_key.fingerprint,
+                signing_key.encrypted_private_key,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail="签发私钥无法解密或签名失败，请检查主加密密钥") from exc
+        cert.license_version = 2
+        cert.signing_key_id = signing_key.id
+        cert.signing_key_fingerprint = signing_key.fingerprint
+        cert.certificate_pem = None
+        cert.private_key_pem = None
         cert.status = "active"
         cert.final_approver_id = current_user.id
-        cert.issued_at = datetime.utcnow()
-        cert.expires_at = datetime.combine(cert.end_date, datetime.max.time())
+        cert.issued_at = issued_at
+        cert.expires_at = None if cert.is_permanent else datetime.combine(cert.end_date, datetime.max.time())
         await db.commit()
         await db.refresh(cert)
         return _cert_to_response(cert, current_user)
@@ -344,12 +542,15 @@ async def renew_certificate(
         raise HTTPException(status_code=404, detail="证书不存在")
     if old.status not in ("expired", "active"):
         raise HTTPException(status_code=400, detail="只能续期已过期或已签发的证书")
+    if old.is_permanent:
+        raise HTTPException(status_code=400, detail="永久有效的许可证无需续期")
 
     delta = old.end_date - old.start_date
     new_start = old.end_date
     new_end = new_start + delta
     cert = Certificate(
         customer_id=old.customer_id,
+        customer_name=old.customer_name,
         product_name=old.product_name,
         start_date=new_start,
         end_date=new_end,
@@ -377,7 +578,7 @@ async def download_certificate(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """下载证书 ZIP 包 (证书 PEM + 私钥 PEM)"""
+    """下载新版 license.lic；旧记录在迁移期内仍可下载原 ZIP。"""
     result = await db.execute(
         select(Certificate).where(Certificate.id == cert_id).options(
             selectinload(Certificate.customer),
@@ -391,8 +592,15 @@ async def download_certificate(
         raise HTTPException(status_code=404, detail="证书不存在")
     if cert.status != "active":
         raise HTTPException(status_code=400, detail="只能下载已签发的证书")
+    if cert.license_version == 2 and cert.license_file:
+        return Response(
+            content=cert.license_file.encode("utf-8"),
+            media_type="application/octet-stream",
+            headers={"Content-Disposition": 'attachment; filename="license.lic"'},
+        )
+
     if not cert.private_key_pem or not cert.certificate_pem:
-        raise HTTPException(status_code=400, detail="证书文件不完整")
+        raise HTTPException(status_code=400, detail="许可证文件不完整")
 
     try:
         key_pem = decrypt_private_key(cert.private_key_pem)
@@ -401,7 +609,7 @@ async def download_certificate(
 
     zip_buffer = io.BytesIO()
     with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-        safe_name = cert.customer.name if cert.customer else "certificate"
+        safe_name = cert.customer_name or (cert.customer.name if cert.customer else "certificate")
         safe_product = cert.product_name.replace("/", "_")
         zf.writestr(f"{safe_name}_{safe_product}_certificate.pem", cert.certificate_pem)
         zf.writestr(f"{safe_name}_{safe_product}_private_key.pem", key_pem)

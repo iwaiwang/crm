@@ -1,0 +1,170 @@
+import base64
+import datetime
+import json
+
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.api.certificates import approve_certificate
+from app.database import Base
+from app.models import Certificate, CertificateSigningKey, Customer, User
+from app.services import certificate_service
+
+
+def _pem_pair(password: bytes | None = None):
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    encryption = (
+        serialization.BestAvailableEncryption(password)
+        if password
+        else serialization.NoEncryption()
+    )
+    private_pem = private_key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        encryption,
+    )
+    public_pem = private_key.public_key().public_bytes(
+        serialization.Encoding.PEM,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    return private_pem, public_pem
+
+
+@pytest.fixture(autouse=True)
+def fixed_encryption_key(monkeypatch):
+    monkeypatch.setattr(certificate_service, "_ENCRYPTION_KEY", b"T" * 32)
+
+
+def test_import_sign_and_verify_license():
+    private_pem, public_pem = _pem_pair(password=b"secret")
+    imported = certificate_service.import_signing_key_pair(
+        private_pem, public_pem, password="secret"
+    )
+    payload = {
+        "serial": "SN-TEST",
+        "customer_name": "测试医院",
+        "product_name": "测试产品",
+        "not_before": "2026-01-01",
+        "not_after": "2027-01-01",
+    }
+
+    license_content = certificate_service.create_license_file(
+        payload, imported["fingerprint"], imported["encrypted_private_key"]
+    )
+
+    assert certificate_service.verify_license_file(
+        license_content, imported["public_key_pem"]
+    ) == payload
+    document = json.loads(license_content)
+    assert document["format"] == "pyxis-license"
+    assert document["version"] == 3
+    assert document["algorithm"] == "RS256"
+
+
+def test_rejects_mismatched_key_pair():
+    private_pem, _ = _pem_pair()
+    _, other_public_pem = _pem_pair()
+
+    with pytest.raises(ValueError, match="不匹配"):
+        certificate_service.import_signing_key_pair(private_pem, other_public_pem)
+
+
+def test_rejects_tampered_payload():
+    private_pem, public_pem = _pem_pair()
+    imported = certificate_service.import_signing_key_pair(private_pem, public_pem)
+    license_content = certificate_service.create_license_file(
+        {"serial": "SN-TEST", "product_name": "产品A"},
+        imported["fingerprint"],
+        imported["encrypted_private_key"],
+    )
+    document = json.loads(license_content)
+    payload = json.loads(base64.b64decode(document["payload"]).decode("utf-8"))
+    payload["product_name"] = "被篡改的产品"
+    document["payload"] = base64.b64encode(
+        json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    ).decode("ascii")
+
+    with pytest.raises(ValueError, match="签名无效"):
+        certificate_service.verify_license_file(
+            json.dumps(document, ensure_ascii=False), imported["public_key_pem"]
+        )
+
+
+@pytest.mark.asyncio
+async def test_final_approval_uses_active_fixed_signing_key():
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    private_pem, public_pem = _pem_pair()
+    imported = certificate_service.import_signing_key_pair(private_pem, public_pem)
+
+    async with session_factory() as session:
+        admin = User(
+            username="license-admin",
+            email="license-admin@example.com",
+            password_hash="not-used",
+            role="admin",
+            is_active=True,
+        )
+        customer = Customer(name="测试医院")
+        session.add_all([admin, customer])
+        await session.flush()
+        signing_key = CertificateSigningKey(
+            algorithm="RS256",
+            public_key_pem=imported["public_key_pem"],
+            encrypted_private_key=imported["encrypted_private_key"],
+            fingerprint=imported["fingerprint"],
+            imported_by_id=admin.id,
+            is_active=True,
+        )
+        certificate = Certificate(
+            customer_id=customer.id,
+            product_name="病案系统",
+            start_date=datetime.date(2026, 1, 1),
+            end_date=datetime.date(2027, 1, 1),
+            status="approved",
+            applicant_id=admin.id,
+        )
+        session.add_all([signing_key, certificate])
+        await session.commit()
+
+        response = await approve_certificate(certificate.id, session, admin)
+        stored = (
+            await session.execute(select(Certificate).where(Certificate.id == certificate.id))
+        ).scalar_one()
+
+        assert response.license_version == 2
+        assert stored.private_key_pem is None
+        assert stored.certificate_pem is None
+        payload = certificate_service.verify_license_file(
+            stored.license_file, imported["public_key_pem"]
+        )
+        assert payload["product_name"] == "病案系统"
+        assert payload["customer_name"] == "测试医院"
+
+    await engine.dispose()
+
+
+def test_envelope_uses_unpadded_base64url():
+    private_pem, public_pem = _pem_pair()
+    imported = certificate_service.import_signing_key_pair(private_pem, public_pem)
+    payload = {"licenseId": "L-1", "product": "ofdconvert-standalone"}
+
+    content = certificate_service.create_license_file(
+        payload, imported["fingerprint"], imported["encrypted_private_key"]
+    )
+    document = json.loads(content)
+
+    assert document["version"] == 3
+    for field in ("payload", "signature"):
+        value = document[field]
+        assert "+" not in value, f"{field} 含标准 Base64 的 +"
+        assert "/" not in value, f"{field} 含标准 Base64 的 /"
+        assert "=" not in value, f"{field} 含填充"
+        # 无填充的 URL-safe 串必须能被标准 urlsafe 解码器（补齐后）解出
+        certificate_service.decode_license_field(value)
