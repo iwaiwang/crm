@@ -1,7 +1,10 @@
 *.db
 *.db-journal
 data/cert_encryption.key
+data/*.bak-*
 venv/
+# OS
+.DS_Store
 # Playwright MCP artifacts
 .playwright-mcp/
 # Debug screenshots and snapshots
