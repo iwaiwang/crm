@@ -376,12 +376,19 @@ async def create_backup(
 
     backup_db_size = 0
     backup_uploads_size = 0
+    encryption_key_backed_up = False
 
     # 备份数据库
     if os.path.exists(db_path):
         db_dest = os.path.join(backup_dir, "crm.db")
         shutil.copy2(db_path, db_dest)
         backup_db_size = os.path.getsize(db_dest)
+
+    # 许可证私钥使用该主密钥加密；数据库恢复时二者必须配套。
+    encryption_key_path = os.path.join(DATA_DIR, "cert_encryption.key")
+    if os.path.exists(encryption_key_path):
+        shutil.copy2(encryption_key_path, os.path.join(backup_dir, "cert_encryption.key"))
+        encryption_key_backed_up = True
 
     # 备份上传文件
     if os.path.isdir(upload_dir) and os.listdir(upload_dir):
@@ -407,5 +414,6 @@ async def create_backup(
         "backup_dir": timestamp,
         "db_size": backup_db_size,
         "uploads_size": backup_uploads_size,
+        "encryption_key_backed_up": encryption_key_backed_up,
         "deleted_old_backups": deleted,
     }

@@ -60,6 +60,16 @@ if [ -f "$BACKUP_DIR/uploads.tar.gz" ]; then
     green "✓ 上传文件已恢复"
 fi
 
+# 4. 恢复与数据库配套的许可证主加密密钥
+if [ -f "$BACKUP_DIR/cert_encryption.key" ]; then
+    if [ -f "$DATA_DIR/cert_encryption.key" ]; then
+        cp "$DATA_DIR/cert_encryption.key" "$DATA_DIR/cert_encryption.key.before_restore_$(date +%Y%m%d_%H%M%S)"
+    fi
+    cp "$BACKUP_DIR/cert_encryption.key" "$DATA_DIR/cert_encryption.key"
+    chmod 600 "$DATA_DIR/cert_encryption.key"
+    green "✓ 许可证主加密密钥已恢复"
+fi
+
 red "===================================="
 red " 重要：请手动重启后端容器使其生效"
 red " docker compose restart backend"

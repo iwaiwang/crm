@@ -44,7 +44,14 @@ else
     echo "⚠ 未找到上传文件目录 uploads"
 fi
 
-# 3. 清理旧备份（只保留最近 N 天）
+# 3. 备份许可证私钥的主加密密钥（必须与数据库配套恢复）
+if [ -f "$DATA_DIR/cert_encryption.key" ]; then
+    cp "$DATA_DIR/cert_encryption.key" "$BACKUP_DIR/cert_encryption.key"
+    chmod 600 "$BACKUP_DIR/cert_encryption.key"
+    green "✓ 许可证主加密密钥备份完成"
+fi
+
+# 4. 清理旧备份（只保留最近 N 天）
 if [ -d "$BACKUP_ROOT" ]; then
     DELETED=$(find "$BACKUP_ROOT" -maxdepth 1 -type d -name "20*" -mtime +$KEEP_COUNT 2>/dev/null | wc -l | tr -d ' ')
     find "$BACKUP_ROOT" -maxdepth 1 -type d -name "20*" -mtime +$KEEP_COUNT -exec rm -rf {} \; 2>/dev/null || true
