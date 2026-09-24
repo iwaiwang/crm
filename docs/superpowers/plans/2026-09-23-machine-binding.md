@@ -333,7 +333,7 @@ def _binding_of(cert) -> str | None:
 - [ ] **Step 4: 运行测试确认通过**
 
 Run: `./venv/bin/python -m pytest tests/test_license_claims.py -v`
-Expected: 全部 PASS（既有 6 条 + 新增 7 条）
+Expected: 全部 PASS（既有 6 条 + 新增 9 条 = 15 条）
 
 - [ ] **Step 5: 提交**
 
@@ -736,9 +736,11 @@ from app.services.machine_codes import dump_machine_codes
 `create_certificate` 的 `Certificate(...)`（约 `:375`），在 `product_code=data.product_code,` 之后插入：
 
 ```python
-        machine_binding=data.machine_binding or None,
+        machine_binding=machine_binding,
         machine_codes=dump_machine_codes(data.machine_codes),
 ```
+
+其中 `machine_binding` 由下面的归一化块算出（见「服务端白名单校验」）。
 
 `renew_certificate` 的 `Certificate(...)`（约 `:580`），在 `product_code=old.product_code,` 之后插入：
 
@@ -747,16 +749,23 @@ from app.services.machine_codes import dump_machine_codes
         machine_codes=old.machine_codes,
 ```
 
-**服务端白名单校验**：`machine_binding` 来自请求体，不能只依赖前端下拉。在
-`create_certificate` 取到 `data` 之后、构造 `Certificate` 之前插入：
+**服务端归一化 + 白名单校验**：`machine_binding` 来自请求体，不能只依赖前端下拉；而且要在此处
+**承接「不绑定存 NULL」这条全局约束**（Task 3 评审指出该约束当时没有强制点）。
+在 `create_certificate` 取到 `data` 之后、构造 `Certificate` 之前插入：
 
 ```python
-    if data.machine_binding and data.machine_binding.strip().lower() not in ("none", "strict"):
+    # 归一化并白名单校验：库里只允许 NULL（不绑定）或 'strict'。
+    # 空串与 'none' 一律落成 NULL —— 它们语义相同，但库里只保留一种表示，
+    # 避免出现「哪个假值才算不绑」的歧义。
+    machine_binding = (data.machine_binding or "").strip().lower()
+    if machine_binding in ("", "none"):
+        machine_binding = None
+    elif machine_binding != "strict":
         raise HTTPException(status_code=400, detail="绑定方式只能是「不绑定」或「严格绑定」")
 ```
 
-`build_license_claims` 已经会对未知取值抛 `ValueError`，这条是为了在**申请阶段**就给出明确的 400，
-而不是等到审批签发时才失败。
+`build_license_claims` 也会对未知取值抛 `ValueError`，但那是**签发阶段**；这条让错误在
+**申请阶段**就以明确的 400 暴露。两者都保留——前者是纵深防御，后者是早期反馈。
 
 - [ ] **Step 4: 运行测试确认通过**
 

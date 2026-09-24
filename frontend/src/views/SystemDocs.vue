@@ -473,7 +473,7 @@ const routes = ref([
   { path: '/expenses', name: '支出管理', desc: '支出记录 + 分类统计 + 关联发票/合同' },
   { path: '/products', name: '产品库存', desc: '产品管理 + 出入库流水 + 库存预警' },
   { path: '/projects', name: '项目进度', desc: '项目管理 + 销售漏斗 + 进度跟踪 + 阶段/任务分解' },
-  { path: '/certificates', name: '证书管理', desc: '数字证书申请/审批/签发/下载/吊销 + RSA X.509 签名' },
+  { path: '/certificates', name: '证书管理', desc: '许可证申请/审批/签发/下载/吊销 + 固定 RSA 公钥验签' },
   { path: '/certificates/guide', name: '证书使用指南', desc: '医院端集成证书的代码示例（Python/C#/Java）' },
   { path: '/profile', name: '个人中心', desc: '个人资料修改 + 密码修改 + 两步验证设置' },
   { path: '/users', name: '用户管理', desc: '用户 CRUD + 角色分配 + 菜单权限配置（仅管理员）' },
@@ -519,7 +519,7 @@ const tables = ref([
   { name: 'project_followups', desc: '项目跟进', keyFields: 'id, project_id (FK), followup_date, followup_method' },
   { name: 'project_phases', desc: '项目阶段', keyFields: 'id, project_id (FK), name, status, start_date, end_date' },
   { name: 'project_tasks', desc: '阶段任务', keyFields: 'id, phase_id (FK), name, status, assignee' },
-  { name: 'certificates', desc: '数字证书', keyFields: 'id, cert_serial, customer_id (FK), product_name, status, certificate_pem' },
+  { name: 'certificates', desc: '产品许可证', keyFields: 'id, cert_serial, customer_id (FK), product_name, status, license_file, signing_key_fingerprint' },
   { name: 'settings', desc: '系统设置', keyFields: 'key (PK), value, value_type, is_public' },
   { name: 'ai_configs', desc: 'AI 配置', keyFields: 'id, service_type, api_base_url, model, enabled, health_status' },
 ])
