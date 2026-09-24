@@ -241,7 +241,7 @@ class OpenAICompatibleService:
                     ]
                 }
             ],
-            "max_tokens": 2000,
+            "max_tokens": 8000,
             "temperature": 0.1
         }
 
@@ -278,7 +278,7 @@ class OpenAICompatibleService:
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": text}
             ],
-            "max_tokens": 2000,
+            "max_tokens": 8000,
             "temperature": 0.1
         }
 
