@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
 
+from app.config import settings
 from app.database import get_db
 from app.models.ai_config import AIConfig
 from app.models.contract import Contract
@@ -88,7 +89,7 @@ async def _load_company_info(db: AsyncSession) -> dict:
 
 
 def _resolve_invoice_upload(file_id: str) -> tuple[str, str, str, str]:
-    upload_dir = os.path.join("uploads", "invoices")
+    upload_dir = os.path.join(settings.UPLOAD_DIR, "invoices")
     for ext in SUPPORTED_INVOICE_EXTENSIONS:
         filename = f"{file_id}.{ext}"
         filepath = os.path.join(upload_dir, filename)

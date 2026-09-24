@@ -86,7 +86,7 @@ async def get_certificate_stats(db: AsyncSession) -> CertificateStats:
     expiring_certs = expiring_result.scalars().all()
     expiring_soon_items = []
     for c in expiring_certs:
-        customer_name = c.customer.name if c.customer else ""
+        customer_name = c.customer_name or (c.customer.name if c.customer else "")
         days_remaining = (c.end_date - today).days
         expiring_soon_items.append(CertificateStatsItem(
             id=c.id,
@@ -108,7 +108,7 @@ async def get_certificate_stats(db: AsyncSession) -> CertificateStats:
     expired_list = expired_result.scalars().all()
     expired_items = []
     for c in expired_list:
-        customer_name = c.customer.name if c.customer else ""
+        customer_name = c.customer_name or (c.customer.name if c.customer else "")
         days_overdue = (today - c.end_date).days
         expired_items.append(CertificateStatsItem(
             id=c.id,
