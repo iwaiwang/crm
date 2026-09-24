@@ -57,6 +57,12 @@ DEFAULT_SETTINGS = {
         "description": "报销费用分类列表",
         "is_public": True,
     },
+    SettingKeys.CERT_PRODUCT_NAMES: {
+        "value": "[]",
+        "value_type": "json",
+        "description": "证书管理中的软件产品名称列表",
+        "is_public": False,
+    },
 }
 
 
