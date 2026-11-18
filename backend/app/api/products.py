@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from typing import Optional
 
+from app.api.auth import require_menu_permission
 from app.database import get_db
 from app.models.product import Product, StockMove
 from app.schemas.product import (
@@ -11,7 +12,7 @@ from app.schemas.product import (
     StockMoveCreate, StockMoveResponse
 )
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_menu_permission("products"))])
 
 
 @router.get("", response_model=ProductListResponse)

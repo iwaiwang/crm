@@ -22,15 +22,19 @@ def get_password_hash(password: str) -> str:
     return pwd_context.hash(password)
 
 
-def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
-    """创建访问令牌"""
+def create_access_token(
+    data: dict,
+    expires_delta: Optional[timedelta] = None,
+    token_type: str = "access",
+) -> str:
+    """创建 JWT。token_type 用于区分正式访问令牌与 2FA 临时令牌。"""
     to_encode = data.copy()
     if expires_delta:
         expire = datetime.utcnow() + expires_delta
     else:
         expire = datetime.utcnow() + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
 
-    to_encode.update({"exp": expire})
+    to_encode.update({"type": token_type, "iat": datetime.utcnow(), "exp": expire})
     encoded_jwt = jwt.encode(
         to_encode,
         settings.SECRET_KEY,

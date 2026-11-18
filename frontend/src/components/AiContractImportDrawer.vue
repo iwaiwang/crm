@@ -226,6 +226,7 @@ import { createCustomer, getCustomers } from '@/api/customer'
 import { parseDocumentWithAI } from '@/api/document'
 import { createReceivable } from '@/api/receivable'
 import { previewAiContractImport, confirmAiContractImport, createContract } from '@/api/contract'
+import { todayLocalDate } from '@/utils/datetime'
 
 const props = defineProps({
   modelValue: {
@@ -275,7 +276,7 @@ const nullableText = (value) => {
 }
 
 const resolveReceivableDueDate = (dueDate) => {
-  return dueDate || form.start_date || new Date().toISOString().slice(0, 10)
+  return dueDate || form.start_date || todayLocalDate()
 }
 
 const buildReceivablePlan = (paymentTerms, totalAmount) => {

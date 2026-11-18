@@ -524,6 +524,7 @@ import { migrateReimbursementExpenseCategory } from '@/api/reimbursement'
 import { getAIServiceStatus, saveAiConfig as apiSaveAiConfig } from '@/api/document'
 import { getUserList } from '@/api/user'
 import { downloadSigningPublicKey, getSigningKeyStatus, importSigningKey } from '@/api/certificate'
+import { formatDate, parseBackendDate } from '@/utils/datetime'
 
 const activeTab = ref('company')
 const saving = ref(false)
@@ -983,14 +984,15 @@ const checkAiService = async () => {
 // 格式化健康检查时间
 const formatHealthTime = (isoString) => {
   if (!isoString) return '从未'
-  const date = new Date(isoString)
+  const date = parseBackendDate(isoString)
+  if (!date) return '从未'
   const now = new Date()
   const diff = now - date
 
   if (diff < 60000) return '刚刚'
   if (diff < 3600000) return `${Math.floor(diff / 60000)}分钟前`
   if (diff < 86400000) return `${Math.floor(diff / 3600000)}小时前`
-  return date.toLocaleDateString('zh-CN')
+  return formatDate(isoString)
 }
 
 // 保存 AI 配置

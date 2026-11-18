@@ -27,14 +27,32 @@ fi
 source venv/bin/activate
 
 if [ ! -f ".env" ]; then
-    echo "[信息] 创建环境配置文件..."
+    echo "[信息] 创建环境配置文件并生成随机密钥..."
     cp .env.example .env
+    python3 - <<'PY'
+import pathlib, re, secrets
+path = pathlib.Path(".env")
+text = path.read_text(encoding="utf-8")
+text = re.sub(r"^SECRET_KEY=.*$", "SECRET_KEY=" + secrets.token_urlsafe(48), text, flags=re.M)
+path.write_text(text, encoding="utf-8")
+PY
 fi
+
+python3 - <<'PY' || exit 1
+import pathlib, re, sys
+text = pathlib.Path(".env").read_text(encoding="utf-8")
+match = re.search(r"^SECRET_KEY=(.*)$", text, flags=re.M)
+value = (match.group(1) if match else "").strip()
+if not value or value == "your-secret-key-change-in-production" or len(value) < 32:
+    print("[错误] backend/.env 的 SECRET_KEY 为空、过短或仍是已泄露的默认值。")
+    print('       请生成并替换：python3 -c "import secrets; print(secrets.token_urlsafe(48))"')
+    sys.exit(1)
+PY
 
 echo "[信息] 安装 Python 依赖..."
 pip install -r requirements.txt -q
 
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8002 &
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8002 &
 BACKEND_PID=$!
 
 echo "[2/4] 启动前端服务..."
@@ -53,11 +71,11 @@ echo "================================"
 echo "  服务已启动"
 echo "================================"
 echo ""
-echo "后端 API: http://localhost:8000"
-echo "API 文档：http://localhost:8000/docs"
+echo "后端 API: http://localhost:8002"
+echo "API 文档：http://localhost:8002/docs"
 echo "前端页面：http://localhost:5173"
 echo ""
-echo "默认账号：admin / admin123"
+echo "首次部署请运行 init_db.py 生成随机管理员密码，登录后立即修改"
 echo ""
 echo "按 Ctrl+C 停止服务"
 

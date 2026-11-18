@@ -32,11 +32,27 @@ function readStoredUser() {
 
 export const useUserStore = defineStore('user', () => {
   const token = ref(localStorage.getItem('token') || '')
+  const refreshToken = ref(localStorage.getItem('refresh_token') || '')
   const user = ref(readStoredUser())
 
   function setToken(newToken) {
     token.value = newToken
     localStorage.setItem('token', newToken)
+  }
+
+  function setTokens(accessToken, newRefreshToken) {
+    token.value = accessToken || ''
+    refreshToken.value = newRefreshToken || ''
+    if (accessToken) {
+      localStorage.setItem('token', accessToken)
+    } else {
+      localStorage.removeItem('token')
+    }
+    if (newRefreshToken) {
+      localStorage.setItem('refresh_token', newRefreshToken)
+    } else {
+      localStorage.removeItem('refresh_token')
+    }
   }
 
   function setUser(newUser) {
@@ -47,15 +63,19 @@ export const useUserStore = defineStore('user', () => {
 
   function logout() {
     token.value = ''
+    refreshToken.value = ''
     user.value = null
     localStorage.removeItem('token')
+    localStorage.removeItem('refresh_token')
     localStorage.removeItem('user')
   }
 
   return {
     token,
+    refreshToken,
     user,
     setToken,
+    setTokens,
     setUser,
     logout,
   }

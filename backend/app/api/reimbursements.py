@@ -790,7 +790,7 @@ async def approve_reimbursement(
     # 审核通过
     db_reimbursement.status = "approved"
     db_reimbursement.approved_by = current_user.id
-    db_reimbursement.approved_at = datetime.now()
+    db_reimbursement.approved_at = datetime.utcnow()
 
     await db.commit()
     await db.refresh(db_reimbursement)
@@ -821,7 +821,7 @@ async def reject_reimbursement(
     # 驳回
     db_reimbursement.status = "rejected"
     db_reimbursement.approved_by = current_user.id
-    db_reimbursement.approved_at = datetime.now()
+    db_reimbursement.approved_at = datetime.utcnow()
     db_reimbursement.reject_reason = reject_data.reason
 
     await db.commit()
@@ -852,7 +852,7 @@ async def pay_reimbursement(
     # 确认支付
     db_reimbursement.status = "paid"
     db_reimbursement.paid_by = current_user.id
-    db_reimbursement.paid_at = datetime.now()
+    db_reimbursement.paid_at = datetime.utcnow()
 
     # 自动创建支出记录（避免重复）
     existing = await db.execute(

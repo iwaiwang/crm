@@ -148,6 +148,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { getIncomes, createIncome, updateIncome, deleteIncome } from '@/api/income'
 import { searchSuppliers } from '@/api/supplier'
+import { todayLocalDate } from '@/utils/datetime'
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -172,7 +173,7 @@ const formData = reactive({
   source_type: 'invoice',
   customer_name: '',
   amount: 0,
-  income_date: new Date().toISOString().split('T')[0],
+  income_date: todayLocalDate(),
   income_year: String(currentYear),
   income_category: 'sales',
   payment_method: '',
@@ -264,7 +265,7 @@ const openAddDialog = () => {
     source_type: 'invoice',
     customer_name: '',
     amount: 0,
-    income_date: new Date().toISOString().split('T')[0],
+    income_date: todayLocalDate(),
     income_year: String(currentYear),
     income_category: 'sales',
     payment_method: '',

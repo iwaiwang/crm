@@ -16,6 +16,7 @@ import os
 
 from app.config import settings
 from app.database import init_db, async_session_maker
+from app.middleware.audit import AuditMiddleware
 from app.models import contract_file
 from app.api import customers, contracts, invoices, receivables, products, projects, auth, dashboard, webhooks, document, incomes, expenses, settings as settings_api, users, reimbursements, suppliers, certificates
 from app.api.settings import init_default_settings
@@ -66,6 +67,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# 审计所有写操作（不记录请求体），失败不影响业务请求
+app.add_middleware(AuditMiddleware)
 
 # 挂载静态文件（头像、合同附件等）- 在 routes 之前
 upload_dir = settings.UPLOAD_DIR

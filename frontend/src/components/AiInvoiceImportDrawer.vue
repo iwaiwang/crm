@@ -363,6 +363,7 @@ import DocumentUploader from '@/components/DocumentUploader.vue'
 import { parseDocumentWithAI } from '@/api/document'
 import { confirmAiInvoiceImport, previewAiInvoiceImport } from '@/api/invoice'
 import { getExpenseCategories } from '@/api/expense'
+import { todayLocalDate } from '@/utils/datetime'
 
 const props = defineProps({
   modelValue: {
@@ -583,7 +584,7 @@ const buildLegacyPreview = (aiResult) => {
     payment: null,
     income: {
       amount: toNumber(data.total_amount || data.amount),
-      income_date: data.invoice_date || new Date().toISOString().slice(0, 10),
+      income_date: data.invoice_date || todayLocalDate(),
       income_category: 'sales',
       payment_method: 'bank_transfer',
       remark: `AI录入销项发票自动创建收入，发票号：${data.invoice_no || data.invoice_number || ''}`,
@@ -628,14 +629,14 @@ const mapPreviewToState = (preview) => {
   Object.assign(payment, {
     receivable_id: preview.payment?.receivable_id || '',
     amount: toNumber(preview.payment?.amount),
-    payment_date: preview.payment?.payment_date || form.issue_date || new Date().toISOString().slice(0, 10),
+    payment_date: preview.payment?.payment_date || form.issue_date || todayLocalDate(),
     payment_method: preview.payment?.payment_method || 'bank_transfer',
     remark: preview.payment?.remark || '',
   })
 
   Object.assign(income, {
     amount: toNumber(preview.income?.amount || form.total_amount),
-    income_date: preview.income?.income_date || form.issue_date || new Date().toISOString().slice(0, 10),
+    income_date: preview.income?.income_date || form.issue_date || todayLocalDate(),
     income_category: preview.income?.income_category || 'sales',
     payment_method: preview.income?.payment_method || 'bank_transfer',
     remark: preview.income?.remark || '',
@@ -648,7 +649,7 @@ const mapPreviewToState = (preview) => {
     amount: toNumber(preview.expense?.amount || form.amount),
     tax_amount: toNumber(preview.expense?.tax_amount || form.tax_amount),
     total_amount: toNumber(preview.expense?.total_amount || form.total_amount),
-    expense_date: preview.expense?.expense_date || form.issue_date || new Date().toISOString().slice(0, 10),
+    expense_date: preview.expense?.expense_date || form.issue_date || todayLocalDate(),
     expense_category: preview.expense?.expense_category || 'other',
     payment_method: preview.expense?.payment_method || 'bank_transfer',
     remark: preview.expense?.remark || '',
@@ -720,7 +721,7 @@ watch(() => createPayment.value, (enabled) => {
     payment.amount = receivableMatches.value[0]?.unpaid_amount ? toNumber(receivableMatches.value[0].unpaid_amount) : toNumber(form.total_amount)
   }
   if (enabled && !payment.payment_date) {
-    payment.payment_date = form.issue_date || new Date().toISOString().slice(0, 10)
+    payment.payment_date = form.issue_date || todayLocalDate()
   }
 })
 

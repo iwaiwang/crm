@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   backend:
     build:
@@ -11,8 +9,12 @@ services:
     environment:
       - DATABASE_URL=sqlite+aiosqlite:///./data/crm.db
       - UPLOAD_DIR=/data/uploads
-      - SECRET_KEY=your-secret-key-change-in-production
-      - ACCESS_TOKEN_EXPIRE_MINUTES=1440
+      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY must be set in the environment}
+      - ACCESS_TOKEN_EXPIRE_MINUTES=${ACCESS_TOKEN_EXPIRE_MINUTES:-120}
+      - REFRESH_TOKEN_EXPIRE_DAYS=${REFRESH_TOKEN_EXPIRE_DAYS:-7}
+      - DEBUG=${DEBUG:-false}
+      # 后端只被同网络的 nginx 访问，可信任其代理头
+      - TRUST_PROXY_HEADERS=${TRUST_PROXY_HEADERS:-true}
     restart: unless-stopped
 
   frontend:

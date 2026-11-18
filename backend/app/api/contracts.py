@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.auth import get_current_user, require_menu_permission, require_any_menu_permission
+from app.api.auth import require_menu_permission, require_any_menu_permission
 from app.config import settings
 from app.database import get_db
 from app.models.ai_config import AIConfig
@@ -54,9 +54,15 @@ def _resolve_receivable_due_date(raw_due_date, contract_start_date: Optional[dat
 
 
 def _resolve_contract_upload(file_id: str) -> tuple[str, str, str, str]:
+    # 只接受 UUID，防止 file_id 携带 ../ 造成目录穿越
+    try:
+        safe_file_id = str(uuid.UUID(str(file_id)))
+    except (ValueError, AttributeError, TypeError):
+        raise HTTPException(status_code=400, detail="无效的文件 ID")
+
     upload_dir = os.path.join(settings.UPLOAD_DIR, "contracts")
     for ext in SUPPORTED_CONTRACT_EXTENSIONS:
-        filename = f"{file_id}.{ext}"
+        filename = f"{safe_file_id}.{ext}"
         filepath = os.path.join(upload_dir, filename)
         if os.path.exists(filepath):
             return filepath, ext, f"/uploads/contracts/{filename}", filename
@@ -376,13 +382,21 @@ async def get_contracts(
 
 
 @router.get("/{contract_id}", response_model=ContractResponse)
-async def get_contract(contract_id: str, db: AsyncSession = Depends(get_db)):
+async def get_contract(
+    contract_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_any_menu_permission(['contracts', 'reimbursements'])),
+):
     contract = await _load_contract_with_files(contract_id, db)
     return ContractResponse.model_validate(contract)
 
 
 @router.post("", response_model=ContractResponse)
-async def create_contract(contract: ContractCreate, db: AsyncSession = Depends(get_db)):
+async def create_contract(
+    contract: ContractCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_any_menu_permission(['contracts', 'reimbursements'])),
+):
     customer_result = await db.execute(select(Customer).where(Customer.id == contract.customer_id))
     if not customer_result.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="客户不存在")
@@ -418,7 +432,7 @@ async def create_contract(contract: ContractCreate, db: AsyncSession = Depends(g
 async def preview_ai_contract_import(
     payload: ContractAiPreviewRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_any_menu_permission(['contracts', 'reimbursements'])),
 ):
     del current_user
     await _load_ai_config(db)
@@ -468,7 +482,7 @@ async def preview_ai_contract_import(
 async def confirm_ai_contract_import(
     payload: ContractAiConfirmRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_any_menu_permission(['contracts', 'reimbursements'])),
 ):
     del current_user
     contract_data = payload.contract
@@ -493,7 +507,7 @@ async def confirm_ai_contract_import(
         file_id=contract_data.file_id,
         file_url=contract_data.file_url,
         ai_parsed=bool(contract_data.ai_parsed),
-        parsed_at=datetime.now() if contract_data.ai_parsed else None,
+        parsed_at=datetime.utcnow() if contract_data.ai_parsed else None,
         parse_confidence=contract_data.parse_confidence,
     )
     contract_start_date = to_date(contract_data.start_date)
@@ -551,7 +565,12 @@ async def confirm_ai_contract_import(
 
 
 @router.put("/{contract_id}", response_model=ContractResponse)
-async def update_contract(contract_id: str, contract: ContractUpdate, db: AsyncSession = Depends(get_db)):
+async def update_contract(
+    contract_id: str,
+    contract: ContractUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_any_menu_permission(['contracts', 'reimbursements'])),
+):
     db_contract = await _load_contract_with_files(contract_id, db)
 
     update_data = contract.model_dump(exclude_unset=True)
@@ -577,6 +596,7 @@ async def update_contract(contract_id: str, contract: ContractUpdate, db: AsyncS
 async def batch_delete_contracts(
     ids: List[str] = Body(..., embed=True),
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_any_menu_permission(['contracts', 'reimbursements'])),
 ):
     """批量删除合同"""
     if not ids:
@@ -606,7 +626,11 @@ async def batch_delete_contracts(
 
 
 @router.delete("/{contract_id}")
-async def delete_contract(contract_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_contract(
+    contract_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_any_menu_permission(['contracts', 'reimbursements'])),
+):
     await db.execute(
         text("DELETE FROM payment_records WHERE receivable_id IN (SELECT id FROM receivables WHERE contract_id = :cid)"),
         {"cid": contract_id},
@@ -631,6 +655,7 @@ async def upload_contract_file(
     file: UploadFile = File(...),
     is_primary: bool = False,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_any_menu_permission(['contracts', 'reimbursements'])),
 ):
     contract_result = await db.execute(select(Contract).where(Contract.id == contract_id))
     db_contract = contract_result.scalar_one_or_none()
@@ -649,6 +674,8 @@ async def upload_contract_file(
     filename = f"{file_id}{ext}"
     filepath = os.path.join(upload_dir, filename)
     content = await file.read()
+    if len(content) > settings.MAX_UPLOAD_SIZE:
+        raise HTTPException(status_code=413, detail="文件超过大小限制")
     with open(filepath, "wb") as output:
         output.write(content)
 
@@ -682,7 +709,11 @@ async def upload_contract_file(
 
 
 @router.get("/{contract_id}/files")
-async def get_contract_files(contract_id: str, db: AsyncSession = Depends(get_db)):
+async def get_contract_files(
+    contract_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_any_menu_permission(['contracts', 'reimbursements'])),
+):
     contract_result = await db.execute(select(Contract.id).where(Contract.id == contract_id))
     if not contract_result.scalar_one_or_none():
         raise HTTPException(status_code=404, detail="合同不存在")
@@ -701,7 +732,6 @@ async def get_contract_files(contract_id: str, db: AsyncSession = Depends(get_db
                 "id": item.id,
                 "file_id": item.file_id,
                 "file_name": item.file_name,
-                "file_path": item.file_path,
                 "file_url": item.file_url,
                 "file_type": item.file_type,
                 "file_size": item.file_size,
@@ -717,7 +747,12 @@ async def get_contract_files(contract_id: str, db: AsyncSession = Depends(get_db
 
 
 @router.delete("/{contract_id}/files/{file_id}")
-async def delete_contract_file(contract_id: str, file_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_contract_file(
+    contract_id: str,
+    file_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_any_menu_permission(['contracts', 'reimbursements'])),
+):
     contract_result = await db.execute(select(Contract.id).where(Contract.id == contract_id))
     if not contract_result.scalar_one_or_none():
         raise HTTPException(status_code=404, detail="合同不存在")

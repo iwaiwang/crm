@@ -177,7 +177,7 @@ const handleLogin = async () => {
           loading.value = false
           return
         }
-        userStore.setToken(res.access_token)
+        userStore.setTokens(res.access_token, res.refresh_token)
         userStore.setUser(res.user)
         ElMessage.success('登录成功')
         redirectToAllowedPage(res.user)
@@ -198,7 +198,7 @@ const handle2faVerify = async () => {
   loading.value = true
   try {
     const res = await verify2fa({ token: tempToken.value, code: otpCode.value })
-    userStore.setToken(res.access_token)
+    userStore.setTokens(res.access_token, res.refresh_token)
     userStore.setUser(res.user)
     ElMessage.success('登录成功')
     router.push('/dashboard')

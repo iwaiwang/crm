@@ -149,7 +149,7 @@
         </el-table-column>
         <el-table-column prop="creator_name" label="录入人" width="100" />
         <el-table-column prop="created_at" label="创建时间" width="160">
-          <template #default="{ row }">{{ formatDate(row.created_at) }}</template>
+          <template #default="{ row }">{{ formatDateTime(row.created_at) }}</template>
         </el-table-column>
         <el-table-column prop="remark" label="备注" min-width="150" show-overflow-tooltip />
         <el-table-column label="操作" width="240" fixed="right">
@@ -472,12 +472,12 @@
 
           <el-divider content-position="left">操作信息</el-divider>
           <el-timeline>
-            <el-timeline-item :timestamp="formatDate(detailData.created_at)" type="primary">
+            <el-timeline-item :timestamp="formatDateTime(detailData.created_at)" type="primary">
               录入 — {{ detailData.creator_name || '—' }}
             </el-timeline-item>
             <el-timeline-item
               v-if="detailData.status === 'rejected'"
-              :timestamp="detailData.approved_at ? formatDate(detailData.approved_at) : ''"
+              :timestamp="detailData.approved_at ? formatDateTime(detailData.approved_at) : ''"
               type="danger"
             >
               已驳回 — {{ detailData.approver_name || '—' }}
@@ -485,14 +485,14 @@
             </el-timeline-item>
             <el-timeline-item
               v-else-if="detailData.approved_at"
-              :timestamp="formatDate(detailData.approved_at)"
+              :timestamp="formatDateTime(detailData.approved_at)"
               type="success"
             >
               审核通过 — {{ detailData.approver_name || '—' }}
             </el-timeline-item>
             <el-timeline-item
               v-if="detailData.paid_at"
-              :timestamp="formatDate(detailData.paid_at)"
+              :timestamp="formatDateTime(detailData.paid_at)"
               type="success"
             >
               确认支付 — {{ detailData.payer_name || '—' }}
@@ -582,6 +582,7 @@ import { ref, reactive, onMounted, watch, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, MagicStick, Download, Document } from '@element-plus/icons-vue'
 import { useUserStore } from '@/store/user'
+import { formatDateTime, todayLocalDate } from '@/utils/datetime'
 import * as XLSX from 'xlsx'
 import {
   getReimbursements,
@@ -685,9 +686,9 @@ const exportToExcel = () => {
     '录入人': r.creator_name || '',
     '审核人': r.approver_name || '',
     '支付确认人': r.payer_name || '',
-    '创建时间': formatDate(r.created_at),
-    '审核时间': r.approved_at ? formatDate(r.approved_at) : '',
-    '支付时间': r.paid_at ? formatDate(r.paid_at) : '',
+    '创建时间': formatDateTime(r.created_at),
+    '审核时间': r.approved_at ? formatDateTime(r.approved_at) : '',
+    '支付时间': r.paid_at ? formatDateTime(r.paid_at) : '',
     '驳回原因': r.reject_reason || '',
     '备注': r.remark || '',
   }))
@@ -726,7 +727,7 @@ const exportToExcel = () => {
   ]
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, '报销单')
-  const dateStr = new Date().toISOString().slice(0, 10)
+  const dateStr = todayLocalDate()
   XLSX.writeFile(wb, `报销单导出_${dateStr}.xlsx`)
   ElMessage.success(`已导出 ${rows.length} 张报销单`)
 }
@@ -742,7 +743,7 @@ const handleBatchPaymentExport = async () => {
     const url = window.URL.createObjectURL(new Blob([response]))
     const link = document.createElement('a')
     link.href = url
-    const dateStr = new Date().toISOString().slice(0, 10)
+    const dateStr = todayLocalDate()
     link.setAttribute('download', `批量支付_${dateStr}.xlsx`)
     document.body.appendChild(link)
     link.click()
@@ -878,11 +879,6 @@ const getCategoryLabel = (category) => {
 }
 const getStatusLabel = (status) => statusLabels[status] || status
 const getStatusType = (status) => statusTypes[status] || 'info'
-
-const formatDate = (dateStr) => {
-  if (!dateStr) return ''
-  return new Date(dateStr).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
-}
 
 // 报销单编号显示用：BX + UUID 前 8 位（便于区分）
 const formatId = (id) => {

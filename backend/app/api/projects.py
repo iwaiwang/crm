@@ -1,21 +1,37 @@
 """项目进度 API"""
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 from typing import Optional
 from datetime import date
 
+from app.api.auth import get_current_user, user_has_menu_permission
 from app.database import get_db
 from app.models.project import Project, ProjectFollowup, ProjectPhase, ProjectTask
 from app.models.customer import Customer
+from app.models.user import User
 from app.schemas.project import (
     ProjectCreate, ProjectUpdate, ProjectResponse, ProjectListResponse, ProjectListItem,
     FollowupCreate, FollowupResponse, PhaseCreate, PhaseResponse, TaskCreate, TaskResponse,
     FunnelStage, FunnelResponse
 )
 
-router = APIRouter()
+async def require_projects_access(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """项目模块的权限；仪表盘的销售漏斗允许 dashboard 权限读取。"""
+    if user_has_menu_permission(current_user, "projects"):
+        return current_user
+    if request.url.path.endswith("/stats/funnel") and user_has_menu_permission(
+        current_user, "dashboard"
+    ):
+        return current_user
+    raise HTTPException(status_code=403, detail="没有权限访问该资源")
+
+
+router = APIRouter(dependencies=[Depends(require_projects_access)])
 
 
 @router.get("", response_model=ProjectListResponse)

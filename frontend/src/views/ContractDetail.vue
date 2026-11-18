@@ -578,6 +578,7 @@ import { getReceivables, createReceivable, addPayment, deleteReceivable as apiDe
 import { getInvoices, createInvoice } from '@/api/invoice'
 import { getCompanyInfo } from '@/api/setting'
 import { useUserStore } from '@/store/user'
+import { formatDate, todayLocalDate } from '@/utils/datetime'
 import DocumentUploader from '@/components/DocumentUploader.vue'
 
 const route = useRoute()
@@ -624,7 +625,7 @@ const showPreview = ref(false)
 const previewUrl = ref('')
 const isImagePreview = ref(false)
 
-const today = new Date().toISOString().split('T')[0]
+const today = todayLocalDate()
 
 // 表单数据
 const formData = reactive({
@@ -662,7 +663,7 @@ const receivableRules = {
 const paymentForm = reactive({
   receivable_id: '',
   amount: 0,
-  payment_date: new Date().toISOString().split('T')[0],
+  payment_date: todayLocalDate(),
   payment_method: 'bank',
   remark: '',
 })
@@ -677,7 +678,7 @@ const invoiceForm = reactive({
   type: 'normal',
   invoice_type: 'sales',
   amount: 0,
-  issue_date: new Date().toISOString().split('T')[0],
+  issue_date: todayLocalDate(),
   buyer_name: '',
   buyer_tax_id: '',
   seller_name: '',
@@ -971,11 +972,6 @@ const getInvoiceStatusLabel = (status) => {
   return map[status] || status
 }
 
-const formatDate = (dateStr) => {
-  if (!dateStr) return '-'
-  return new Date(dateStr).toLocaleDateString('zh-CN')
-}
-
 const showPaymentDlg = (row) => {
   paymentForm.receivable_id = row.id
   paymentForm.amount = Number(row.amount) - Number(row.received_amount)
@@ -1265,7 +1261,7 @@ watch(showAddReceivableDlg, async (newVal) => {
       receivableForm.amount = 0
       receivableForm.percent = 0
     }
-    receivableForm.due_date = new Date().toISOString().split('T')[0]
+    receivableForm.due_date = todayLocalDate()
     receivableForm.remark = ''
   }
 })

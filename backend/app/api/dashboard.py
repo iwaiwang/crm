@@ -10,6 +10,7 @@ from dateutil.relativedelta import relativedelta
 from typing import Optional
 from decimal import Decimal
 
+from app.api.auth import require_menu_permission
 from app.database import get_db
 from app.models.customer import Customer
 from app.models.contract import Contract
@@ -28,7 +29,7 @@ from app.schemas.income import IncomeStats
 from app.schemas.expense import ExpenseStats
 from app.schemas.certificate import CertificateStats, CertificateStatsItem
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_menu_permission("dashboard"))])
 
 
 @router.get("", response_model=DashboardStats)

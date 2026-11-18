@@ -18,11 +18,16 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def verify_api_key(x_api_key: Optional[str] = Header(None)) -> bool:
-    """验证 API Key"""
-    if not settings.WEBHOOK_API_KEY:
-        return True
-    return x_api_key == settings.WEBHOOK_API_KEY
+def verify_api_key(x_api_key: Optional[str] = Header(None)) -> None:
+    """未配置 API Key 时默认拒绝，避免匿名写入。"""
+    configured = settings.WEBHOOK_API_KEY
+    if not configured:
+        raise HTTPException(
+            status_code=503,
+            detail="Webhook 接口未启用：请先配置 WEBHOOK_API_KEY",
+        )
+    if x_api_key != configured:
+        raise HTTPException(status_code=401, detail="Invalid API Key")
 
 
 @router.post("/contract")
@@ -34,8 +39,7 @@ async def webhook_contract(
     """
     接收 OpenClaw 推送的合同数据
     """
-    if not verify_api_key(x_api_key):
-        raise HTTPException(status_code=401, detail="Invalid API Key")
+    verify_api_key(x_api_key)
 
     try:
         contract_data = data.get("data", {})
@@ -50,12 +54,7 @@ async def webhook_contract(
         customer = result.scalar_one_or_none()
 
         if not customer:
-            customer = Customer(
-                name=customer_name,
-                contact=contract_data.get("customer_contact"),
-                phone=contract_data.get("customer_phone"),
-                email=contract_data.get("customer_email"),
-            )
+            customer = Customer(name=customer_name)
             db.add(customer)
             await db.commit()
             await db.refresh(customer)
@@ -118,8 +117,7 @@ async def webhook_invoice(
     """
     接收 OpenClaw 推送的发票数据
     """
-    if not verify_api_key(x_api_key):
-        raise HTTPException(status_code=401, detail="Invalid API Key")
+    verify_api_key(x_api_key)
 
     try:
         invoice_data = data.get("data", {})

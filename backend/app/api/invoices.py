@@ -558,7 +558,7 @@ async def confirm_ai_invoice_import(
         file_id=invoice_data.file_id,
         file_url=invoice_data.file_url,
         ai_parsed=bool(invoice_data.ai_parsed),
-        parsed_at=datetime.now() if invoice_data.ai_parsed else None,
+        parsed_at=datetime.utcnow() if invoice_data.ai_parsed else None,
         parse_confidence=invoice_data.parse_confidence,
     )
 

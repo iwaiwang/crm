@@ -84,14 +84,16 @@ npm run dev
 npm run build
 ```
 
-## 默认账号
+## 初始管理员
 
-```
-用户名：admin
-密码：admin123
+首次部署运行 `backend/init_db.py`，脚本会生成随机初始密码并打印到终端：
+
+```bash
+cd backend
+python init_db.py
 ```
 
-首次使用时请修改默认密码！
+登录后请立即修改密码，并开启两步验证。
 
 ## 项目结构
 

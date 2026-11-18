@@ -1,5 +1,9 @@
 *.db
 *.db-journal
+# 环境配置（含密钥，绝不入库）
+.env
+backend/.env
+frontend/.env
 data/cert_encryption.key
 data/*.bak-*
 venv/

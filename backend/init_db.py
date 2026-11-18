@@ -1,8 +1,9 @@
 """
 数据库初始化脚本
-创建默认管理员账号：admin / admin123
+首次运行时创建 admin 账号并生成随机初始密码。
 """
 import asyncio
+import secrets
 import sys
 import os
 
@@ -46,16 +47,19 @@ async def init():
         admin = result.scalar_one_or_none()
 
         if not admin:
+            initial_password = os.environ.get("ADMIN_INITIAL_PASSWORD") or secrets.token_urlsafe(12)
             admin_user = User(
                 username="admin",
                 email="admin@example.com",
-                password_hash=get_password_hash("admin123"),
+                password_hash=get_password_hash(initial_password),
                 role="admin",
                 is_active=True,
             )
             session.add(admin_user)
             await session.commit()
-            print("[OK] 默认管理员账号已创建：admin / admin123")
+            print("[OK] 管理员账号已创建：admin")
+            print(f"[OK] 初始密码：{initial_password}")
+            print("[WARN] 请立即登录并修改密码")
         else:
             print("[INFO] 管理员账号已存在")
 

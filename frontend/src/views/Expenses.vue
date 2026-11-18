@@ -127,6 +127,7 @@ import { ref, reactive, onMounted, watch, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { getExpenses, createExpense, updateExpense, deleteExpense, getExpenseCategories } from '@/api/expense'
+import { todayLocalDate } from '@/utils/datetime'
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -153,7 +154,7 @@ const formData = reactive({
   amount: 0,
   tax_amount: 0,
   total_amount: 0,
-  expense_date: new Date().toISOString().split('T')[0],
+  expense_date: todayLocalDate(),
   expense_year: String(currentYear),
   expense_category: 'other',
   payment_method: '',
@@ -233,7 +234,7 @@ const openAddDialog = () => {
     amount: 0,
     tax_amount: 0,
     total_amount: 0,
-    expense_date: new Date().toISOString().split('T')[0],
+    expense_date: todayLocalDate(),
     expense_year: String(currentYear),
     expense_category: 'other',
     payment_method: '',

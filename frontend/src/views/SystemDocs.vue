@@ -415,7 +415,7 @@ docker compose logs backend --tail 30</pre>
           <p>通常是因为浏览器缓存了旧的 JS 文件。强制刷新（Ctrl+Shift+R 或 Cmd+Shift+R），或清除浏览器缓存后重试</p>
         </el-collapse-item>
         <el-collapse-item title="API 返回 401 Unauthorized" name="3">
-          <p>Token 过期或无效。退出重新登录即可获取新 Token。Token 过期时间由 <code>ACCESS_TOKEN_EXPIRE_MINUTES</code> 环境变量控制（默认 1440 分钟 = 24 小时）</p>
+          <p>Token 过期或无效。前端会自动用刷新令牌续期；续期失败时请重新登录。访问令牌有效期由 <code>ACCESS_TOKEN_EXPIRE_MINUTES</code> 环境变量控制（默认 120 分钟 = 2 小时）</p>
         </el-collapse-item>
         <el-collapse-item title="数据库锁定 (database is locked)" name="4">
           <p>SQLite 不支持高并发写入。如果多个请求同时写入，可能出现锁定。重启后端容器临时解决：</p>
@@ -481,7 +481,7 @@ const routes = ref([
 ])
 
 const apiEndpoints = ref([
-  { module: 'auth', endpoints: 'POST /login, /logout, /register, GET /me, POST /2fa/setup, /2fa/verify-setup, /2fa/verify, /2fa/disable' },
+  { module: 'auth', endpoints: 'POST /login, /logout, /refresh, GET /me, POST /2fa/setup, /2fa/verify-setup, /2fa/verify, /2fa/disable' },
   { module: 'users', endpoints: 'GET/POST/PUT/DELETE /users, POST /users/change-password, /users/avatar' },
   { module: 'customers', endpoints: 'GET/POST/PUT/DELETE /customers, /customers/{id}/contacts' },
   { module: 'contracts', endpoints: 'CRUD /contracts, /contracts/{id}/files, /contracts/ai/* (AI 导入)' },

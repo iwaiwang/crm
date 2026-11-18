@@ -51,7 +51,19 @@ if [ -f "$DATA_DIR/cert_encryption.key" ]; then
     green "✓ 许可证主加密密钥备份完成"
 fi
 
-# 4. 清理旧备份（只保留最近 N 天）
+# 4. 备份环境配置（含 SECRET_KEY，权限 600）
+if [ -f "$SCRIPT_DIR/../.env" ]; then
+    cp "$SCRIPT_DIR/../.env" "$BACKUP_DIR/root.env"
+    chmod 600 "$BACKUP_DIR/root.env"
+    green "✓ 根目录 .env 备份完成"
+fi
+if [ -f "$SCRIPT_DIR/../backend/.env" ]; then
+    cp "$SCRIPT_DIR/../backend/.env" "$BACKUP_DIR/backend.env"
+    chmod 600 "$BACKUP_DIR/backend.env"
+    green "✓ backend/.env 备份完成"
+fi
+
+# 5. 清理旧备份（只保留最近 N 天）
 if [ -d "$BACKUP_ROOT" ]; then
     DELETED=$(find "$BACKUP_ROOT" -maxdepth 1 -type d -name "20*" -mtime +$KEEP_COUNT 2>/dev/null | wc -l | tr -d ' ')
     find "$BACKUP_ROOT" -maxdepth 1 -type d -name "20*" -mtime +$KEEP_COUNT -exec rm -rf {} \; 2>/dev/null || true

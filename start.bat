@@ -41,8 +41,17 @@ if not exist "venv" (
 call venv\Scripts\activate.bat
 
 if not exist ".env" (
-    echo [信息] 创建环境配置文件...
-    copy .env.example .env
+    echo [信息] 创建环境配置文件并生成随机密钥...
+    copy .env.example .env >nul
+    python -c "import pathlib,re,secrets; p=pathlib.Path('.env'); t=p.read_text(encoding='utf-8'); p.write_text(re.sub(r'^SECRET_KEY=.*$', 'SECRET_KEY='+secrets.token_urlsafe(48), t, flags=re.M), encoding='utf-8')"
+)
+
+python -c "import pathlib,re,sys; t=pathlib.Path('.env').read_text(encoding='utf-8'); m=re.search(r'^SECRET_KEY=(.*)$', t, flags=re.M); v=(m.group(1) if m else '').strip(); sys.exit(0 if v and v!='your-secret-key-change-in-production' and len(v)>=32 else 1)"
+if errorlevel 1 (
+    echo [错误] backend\.env 的 SECRET_KEY 为空、过短或仍是已泄露的默认值。
+    echo         请生成并替换：python -c "import secrets; print(secrets.token_urlsafe(48))"
+    pause
+    exit /b 1
 )
 
 echo [信息] 安装 Python 依赖...
@@ -69,7 +78,7 @@ echo 后端 API: http://localhost:8002
 echo API 文档：http://localhost:8002/docs
 echo 前端页面：http://localhost:5173
 echo.
-echo 默认账号: admin / admin123
+echo 首次部署请运行 init_db.py 生成随机管理员密码，登录后立即修改
 echo.
 echo 按任意键退出此窗口...
 pause >nul

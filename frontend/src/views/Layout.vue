@@ -134,8 +134,8 @@ const checkTokenExpiry = () => {
   try {
     const payload = JSON.parse(atob(token.split('.')[1]))
     if (payload.exp && Date.now() >= payload.exp * 1000) {
-      localStorage.removeItem('token')
-      localStorage.removeItem('user')
+      // 有刷新令牌时交给请求拦截器静默续期，不强制退出
+      if (localStorage.getItem('refresh_token')) return
       userStore.logout()
       router.push('/login')
       ElMessage.error('登录已过期，请重新登录')
@@ -164,7 +164,7 @@ const handleCommand = async (command) => {
       cancelButtonText: '取消',
       type: 'warning',
     })
-    await logout()
+    await logout({ refresh_token: localStorage.getItem('refresh_token') })
     userStore.logout()
     router.push('/login')
   }

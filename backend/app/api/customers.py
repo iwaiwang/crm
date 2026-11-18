@@ -7,9 +7,11 @@ from sqlalchemy import select, func, text
 from sqlalchemy.orm import selectinload
 from typing import Optional
 
+from app.api.auth import require_any_menu_permission, require_menu_permission
 from app.database import get_db
 from app.models.customer import Customer
 from app.models.customer_contact import CustomerContact
+from app.models.user import User
 from app.schemas.customer import (
     CustomerCreate, CustomerUpdate, CustomerResponse, CustomerListResponse,
     ContactCreate, ContactUpdate, ContactResponse,
@@ -53,6 +55,11 @@ async def get_customers(
     province: Optional[str] = None,
     customer_type: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(
+        require_any_menu_permission(
+            ["customers", "contracts", "certificates", "projects"]
+        )
+    ),
 ):
     """获取客户列表（支持搜索、筛选、分页）"""
     query = select(Customer)
@@ -99,6 +106,11 @@ async def get_customer_distribution(
     category: Optional[str] = None,
     customer_type: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(
+        require_any_menu_permission(
+            ["customers", "contracts", "certificates", "projects"]
+        )
+    ),
 ):
     """获取客户省份分布统计"""
     query = select(Customer.province, func.count(Customer.id)).where(Customer.province.isnot(None)).where(Customer.province != "")
@@ -140,7 +152,15 @@ async def get_customer_distribution(
 
 
 @router.get("/{customer_id}", response_model=CustomerResponse)
-async def get_customer(customer_id: str, db: AsyncSession = Depends(get_db)):
+async def get_customer(
+    customer_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(
+        require_any_menu_permission(
+            ["customers", "contracts", "certificates", "projects"]
+        )
+    ),
+):
     """获取客户详情"""
     result = await db.execute(
         select(Customer)
@@ -156,7 +176,11 @@ async def get_customer(customer_id: str, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("", response_model=CustomerResponse)
-async def create_customer(customer: CustomerCreate, db: AsyncSession = Depends(get_db)):
+async def create_customer(
+    customer: CustomerCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_menu_permission("customers")),
+):
     """创建客户"""
     contact_data = customer.contacts
     customer_data = customer.model_dump(exclude={"contacts", "machine_codes"})
@@ -188,7 +212,12 @@ async def create_customer(customer: CustomerCreate, db: AsyncSession = Depends(g
 
 
 @router.put("/{customer_id}", response_model=CustomerResponse)
-async def update_customer(customer_id: str, customer: CustomerUpdate, db: AsyncSession = Depends(get_db)):
+async def update_customer(
+    customer_id: str,
+    customer: CustomerUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_menu_permission("customers")),
+):
     """更新客户"""
     result = await db.execute(
         select(Customer)
@@ -215,7 +244,11 @@ async def update_customer(customer_id: str, customer: CustomerUpdate, db: AsyncS
 
 
 @router.post("/batch-delete")
-async def batch_delete_customers(ids: list[str], db: AsyncSession = Depends(get_db)):
+async def batch_delete_customers(
+    ids: list[str],
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_menu_permission("customers")),
+):
     """批量删除客户"""
     from app.models.contract import Contract
     from app.models.project import Project
@@ -251,7 +284,11 @@ async def batch_delete_customers(ids: list[str], db: AsyncSession = Depends(get_
 
 
 @router.delete("/{customer_id}")
-async def delete_customer(customer_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_customer(
+    customer_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_menu_permission("customers")),
+):
     """删除客户"""
     from app.models.contract import Contract
     from app.models.project import Project
@@ -284,7 +321,15 @@ async def delete_customer(customer_id: str, db: AsyncSession = Depends(get_db)):
 # ── 联系人 CRUD（嵌套路由）────────────────────────────────────
 
 @router.get("/{customer_id}/contacts", response_model=list[ContactResponse])
-async def get_contacts(customer_id: str, db: AsyncSession = Depends(get_db)):
+async def get_contacts(
+    customer_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(
+        require_any_menu_permission(
+            ["customers", "contracts", "certificates", "projects"]
+        )
+    ),
+):
     """获取客户的所有联系人"""
     result = await db.execute(
         select(CustomerContact).where(CustomerContact.customer_id == customer_id)
@@ -294,7 +339,12 @@ async def get_contacts(customer_id: str, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/{customer_id}/contacts", response_model=ContactResponse)
-async def create_contact(customer_id: str, contact: ContactCreate, db: AsyncSession = Depends(get_db)):
+async def create_contact(
+    customer_id: str,
+    contact: ContactCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_menu_permission("customers")),
+):
     """为客户添加联系人"""
     result = await db.execute(select(Customer).where(Customer.id == customer_id))
     if not result.scalar_one_or_none():
@@ -310,8 +360,11 @@ async def create_contact(customer_id: str, contact: ContactCreate, db: AsyncSess
 
 @router.put("/{customer_id}/contacts/{contact_id}", response_model=ContactResponse)
 async def update_contact(
-    customer_id: str, contact_id: str, contact: ContactUpdate,
+    customer_id: str,
+    contact_id: str,
+    contact: ContactUpdate,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_menu_permission("customers")),
 ):
     """更新联系人"""
     result = await db.execute(
@@ -335,7 +388,12 @@ async def update_contact(
 
 
 @router.delete("/{customer_id}/contacts/{contact_id}")
-async def delete_contact(customer_id: str, contact_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_contact(
+    customer_id: str,
+    contact_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_menu_permission("customers")),
+):
     """删除联系人"""
     result = await db.execute(
         select(CustomerContact).where(

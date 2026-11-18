@@ -238,6 +238,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { getCertificates, getCertificateProducts, createCertificate, approveCertificate, rejectCertificate, revokeCertificate, renewCertificate, downloadCertificate } from '@/api/certificate'
 import { getCustomers } from '@/api/customer'
+import { parseBackendDate, todayLocalDate } from '@/utils/datetime'
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -268,7 +269,7 @@ const applyForm = reactive({
   customer_name: '',
   product_name: '',
   product_code: '',
-  start_date: new Date().toISOString().split('T')[0],
+  start_date: todayLocalDate(),
   validity: '12',
   machine_binding: '',
   machine_codes: [],
@@ -346,13 +347,15 @@ const loadProductNames = async () => {
 }
 
 const getDaysRemaining = (row) => {
-  const end = new Date(row.end_date)
+  const end = parseBackendDate(row.end_date)
+  if (!end) return 0
   const now = new Date()
   return Math.max(0, Math.ceil((end - now) / (1000 * 60 * 60 * 24)))
 }
 
 const getDaysOverdue = (row) => {
-  const end = new Date(row.end_date)
+  const end = parseBackendDate(row.end_date)
+  if (!end) return 0
   const now = new Date()
   return Math.max(0, Math.ceil((now - end) / (1000 * 60 * 60 * 24)))
 }
@@ -408,7 +411,7 @@ const openApplyDialog = () => {
   applyForm.customer_name = ''
   applyForm.product_name = ''
   applyForm.product_code = ''
-  applyForm.start_date = new Date().toISOString().split('T')[0]
+  applyForm.start_date = todayLocalDate()
   applyForm.validity = '12'
   applyForm.machine_binding = ''
   applyForm.machine_codes = []

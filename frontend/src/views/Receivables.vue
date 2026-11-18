@@ -46,7 +46,7 @@
         </el-table-column>
         <el-table-column prop="unpaid_amount" label="未收金额" width="110" align="right">
           <template #default="{ row }">
-            <span :style="{ color: row.due_date < new Date().toISOString().split('T')[0] ? 'red' : '' }">
+            <span :style="{ color: row.due_date < todayLocalDate() ? 'red' : '' }">
               ¥{{ (Number(row.amount) - Number(row.received_amount)).toFixed(2) }}
             </span>
           </template>
@@ -134,6 +134,7 @@ import { ref, reactive, onMounted, nextTick, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getReceivables, createReceivable, updateReceivable, addPayment } from '@/api/receivable'
 import { getContracts, getContract } from '@/api/contract'
+import { todayLocalDate } from '@/utils/datetime'
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -150,7 +151,7 @@ const searchForm = reactive({ status: '' })
 const pagination = reactive({ page: 1, page_size: 20, total: 0 })
 const sortParams = reactive({ sort_by: '', sort_order: 'asc' })
 const formData = ref({ id: '', contract_id: '', amount: 0, due_date: '', remark: '' })
-const paymentForm = ref({ amount: 0, payment_date: new Date().toISOString().split('T')[0], payment_method: 'bank', remark: '' })
+const paymentForm = ref({ amount: 0, payment_date: todayLocalDate(), payment_method: 'bank', remark: '' })
 
 const rules = { contract_id: [{ required: true, message: '请选择合同', trigger: 'change' }], amount: [{ required: true, message: '请输入金额', trigger: 'blur' }] }
 

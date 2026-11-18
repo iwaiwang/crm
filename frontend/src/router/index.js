@@ -157,22 +157,30 @@ function isTokenExpired(token) {
 // 路由守卫
 router.beforeEach((to, from, next) => {
   const userStore = useUserStore()
+  // 以 localStorage 为准：刷新失败时 request.js 只清理了存储，
+  // 若这里仍读 Pinia 里的旧 token 会与登录页来回跳转。
+  const storedToken = localStorage.getItem('token')
+  const hasRefreshToken = !!localStorage.getItem('refresh_token')
 
   // 未登录检查
-  if (to.path !== '/login' && !userStore.token) {
+  if (to.path !== '/login' && !storedToken && !hasRefreshToken) {
     next('/login')
     return
   }
 
-  // Token 过期检查：清除登录态并跳转登录页
-  if (to.path !== '/login' && userStore.token && isTokenExpired(userStore.token)) {
+  // 访问令牌过期：有刷新令牌就放行，由请求拦截器静默续期
+  if (to.path !== '/login' && storedToken && isTokenExpired(storedToken)) {
+    if (hasRefreshToken) {
+      next()
+      return
+    }
     userStore.logout()
     next('/login')
     return
   }
 
   // 已登录访问登录页，重定向到首页
-  if (to.path === '/login' && userStore.token && !isTokenExpired(userStore.token)) {
+  if (to.path === '/login' && storedToken && !isTokenExpired(storedToken)) {
     next('/dashboard')
     return
   }

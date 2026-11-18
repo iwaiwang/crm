@@ -56,7 +56,7 @@ print(conn.getresponse().status)
 ### 访问服务
 - 前端：http://localhost:5173
 - 后端 API 文档：http://localhost:8002/docs
-- 默认账号：admin / admin123
+- 初始管理员：运行 `backend/init_db.py` 生成随机密码（用户名 admin）
 
 ## 架构结构
 

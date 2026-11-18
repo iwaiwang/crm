@@ -1,5 +1,5 @@
 """用户管理 API"""
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Header, Body
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Body
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from typing import Optional, List
@@ -7,52 +7,15 @@ import json
 import os
 import uuid
 
+from app.api.auth import get_admin_user, get_current_user
 from app.database import get_db
 from app.models.user import User
 from app.schemas.user import UserResponse, UserUpdate, UserCreate
+from app.services.refresh_tokens import revoke_all_user_refresh_tokens
 from app.utils.auth import get_password_hash, verify_password
 from app.config import settings
-from jose import jwt
 
 router = APIRouter()
-
-
-async def get_current_user_id(
-    authorization: str = Header(None, alias="Authorization"),
-    db: AsyncSession = Depends(get_db),
-) -> User:
-    """获取当前用户"""
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="未提供认证信息")
-
-    token = authorization.replace("Bearer ", "")
-
-    try:
-        payload = jwt.decode(
-            token,
-            settings.SECRET_KEY,
-            algorithms=[settings.ALGORITHM],
-        )
-        user_id = payload.get("sub")
-    except Exception:
-        raise HTTPException(status_code=401, detail="无效的令牌")
-
-    result = await db.execute(select(User).where(User.id == user_id))
-    user = result.scalar_one_or_none()
-
-    if not user or not user.is_active:
-        raise HTTPException(status_code=401, detail="用户不存在或已禁用")
-
-    return user
-
-
-async def get_admin_user(
-    current_user: User = Depends(get_current_user_id),
-) -> User:
-    """验证是否为管理员"""
-    if current_user.role != "admin":
-        raise HTTPException(status_code=403, detail="需要管理员权限")
-    return current_user
 
 
 @router.get("", response_model=List[UserResponse])
@@ -121,9 +84,8 @@ async def update_profile(
     username: Optional[str] = None,
     email: Optional[str] = None,
     avatar: Optional[str] = None,
-    authorization: str = None,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """更新个人信息"""
     # 更新字段
@@ -149,7 +111,7 @@ async def update_profile(
 async def upload_avatar(
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """上传头像"""
     # 创建上传目录
@@ -178,17 +140,18 @@ async def upload_avatar(
 async def change_password(
     old_password: str,
     new_password: str,
-    authorization: str = None,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """修改密码"""
     # 验证旧密码
     if not verify_password(old_password, current_user.password_hash):
         raise HTTPException(status_code=400, detail="原密码错误")
 
-    # 更新密码
+    # 更新密码：版本号递增使旧访问令牌失效，同时吊销全部刷新令牌
     current_user.password_hash = get_password_hash(new_password)
+    current_user.token_version = (current_user.token_version or 0) + 1
+    await revoke_all_user_refresh_tokens(db, current_user.id)
     await db.commit()
 
     return {"message": "密码修改成功"}
@@ -222,6 +185,8 @@ async def update_user(
 
     if user_data.is_active is not None:
         user.is_active = user_data.is_active
+        if not user_data.is_active:
+            await revoke_all_user_refresh_tokens(db, user.id)
 
     if user_data.menu_permissions is not None:
         user.menu_permissions = json.dumps(user_data.menu_permissions)
@@ -248,6 +213,7 @@ async def delete_user(
     if user.username == "admin":
         raise HTTPException(status_code=400, detail="不能删除管理员账号")
 
+    await revoke_all_user_refresh_tokens(db, user.id)
     await db.delete(user)
     await db.commit()
 
@@ -269,6 +235,8 @@ async def reset_password(
         raise HTTPException(status_code=404, detail="用户不存在")
 
     user.password_hash = get_password_hash(new_password)
+    user.token_version = (user.token_version or 0) + 1
+    await revoke_all_user_refresh_tokens(db, user.id)
     await db.commit()
 
     return {"message": "密码重置成功"}

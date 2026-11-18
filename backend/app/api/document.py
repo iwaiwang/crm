@@ -3,6 +3,7 @@ import os
 import uuid
 import shutil
 from datetime import datetime
+from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Body
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update
@@ -11,7 +12,7 @@ from typing import Optional
 from app.database import get_db
 from app.models.user import User
 from app.models.ai_config import AIConfig
-from app.api.auth import get_current_user
+from app.api.auth import get_admin_user, get_current_user
 from app.services.ai_parser import ai_service
 from app.services.invoice_qr import recognize_invoice_from_qr
 from app.services.invoice_ocr import InvoiceOCR
@@ -479,7 +480,7 @@ async def get_ai_service_status(
 @router.post("/ai-service/config")
 async def save_ai_config(
     config: dict = Body(..., description="AI 配置"),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -511,6 +512,11 @@ async def save_ai_config(
             if config.get("service_type") == "openai_compatible":
                 if not api_base_url or not api_key:
                     raise HTTPException(status_code=400, detail="API 地址和 API Key 不能为空")
+
+        if api_base_url:
+            parsed_url = urlparse(api_base_url)
+            if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
+                raise HTTPException(status_code=400, detail="API 地址必须是 http(s) URL")
 
         if db_config:
             # 更新现有配置
@@ -548,15 +554,20 @@ async def save_ai_config(
 
         # 更新健康状态到数据库
         db_config.health_status = "healthy" if is_available else "unhealthy"
-        db_config.last_health_check = datetime.now()
+        db_config.last_health_check = datetime.utcnow()
 
         # 显式提交
         await db.commit()
         await db.refresh(db_config)
 
+        saved_config = ai_service.get_config()
+        has_api_key = bool(saved_config.get("api_key"))
+        saved_config.pop("api_key", None)
+
         return {
             "success": True,
-            "config": ai_service.get_config(),
+            "config": saved_config,
+            "has_api_key": has_api_key,
             "health_status": db_config.health_status,
             "last_health_check": db_config.last_health_check.isoformat(),
         }

@@ -56,6 +56,7 @@ class UserResponse(UserBase):
 
 class TokenResponse(BaseModel):
     access_token: Optional[str] = None
+    refresh_token: Optional[str] = None
     token_type: str = "bearer"
     user: Optional[UserResponse] = None
     require_2fa: bool = False
@@ -64,6 +65,14 @@ class TokenResponse(BaseModel):
 
 class LoginResponse(TokenResponse):
     pass
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str
+
+
+class LogoutRequest(BaseModel):
+    refresh_token: Optional[str] = None
 
 
 class TwoFactorSetupResponse(BaseModel):

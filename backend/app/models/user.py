@@ -1,5 +1,5 @@
 """用户模型"""
-from sqlalchemy import Column, String, DateTime, Enum as SQLEnum, Boolean, Text
+from sqlalchemy import Column, String, DateTime, Enum as SQLEnum, Boolean, Integer, Text
 from sqlalchemy.sql import func
 import uuid
 
@@ -23,6 +23,13 @@ class User(Base):
     menu_permissions = Column(Text, default="[]", comment="菜单权限 JSON 数组")
     totp_secret = Column(String(32), nullable=True, comment="TOTP 密钥 (base32)")
     totp_enabled = Column(Boolean, default=False, comment="是否已开启两步验证")
+    token_version = Column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+        comment="令牌版本，修改密码时递增以吊销旧访问令牌",
+    )
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

@@ -27,7 +27,7 @@ from app.schemas.certificate import (
     SigningKeyStatus,
 )
 from app.schemas.setting import SettingKeys
-from app.api.auth import get_current_user
+from app.api.auth import require_menu_permission
 from app.services.machine_codes import dump_machine_codes
 from app.services.certificate_service import (
     LICENSE_ENVELOPE_VERSION,
@@ -114,7 +114,7 @@ async def get_certificates(
     search: Optional[str] = None,
     product_name: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_menu_permission("certificates")),
 ):
     """获取证书列表"""
     query = select(Certificate).options(
@@ -168,7 +168,7 @@ async def get_certificates(
 @router.get("/products", response_model=list[CertificateProduct])
 async def get_certificate_products(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_menu_permission("certificates")),
 ):
     """返回产品名称与对应产品代码，供筛选与申请表单使用。
 
@@ -256,7 +256,7 @@ def _signing_key_status(key: Optional[CertificateSigningKey]) -> SigningKeyStatu
 @router.get("/signing-key/status", response_model=SigningKeyStatus)
 async def get_signing_key_status(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_menu_permission("certificates")),
 ):
     _require_admin(current_user)
     return _signing_key_status(await _get_active_signing_key(db))
@@ -269,7 +269,7 @@ async def import_certificate_signing_key(
     private_key_password: str = Form(""),
     replace_existing: bool = Form(False),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_menu_permission("certificates")),
 ):
     """管理员导入固定 RSA 密钥对。接口永不返回私钥内容。"""
     _require_admin(current_user)
@@ -333,7 +333,7 @@ async def import_certificate_signing_key(
 @router.get("/signing-key/public-key")
 async def download_signing_public_key(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_menu_permission("certificates")),
 ):
     _require_admin(current_user)
     key = await _get_active_signing_key(db)
@@ -350,7 +350,7 @@ async def download_signing_public_key(
 async def create_certificate(
     data: CertificateCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_menu_permission("certificates")),
 ):
     """申请证书 (status=pending)"""
     from datetime import timedelta
@@ -414,7 +414,7 @@ async def create_certificate(
 async def get_certificate(
     cert_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_menu_permission("certificates")),
 ):
     """获取证书详情"""
     result = await db.execute(
@@ -435,7 +435,7 @@ async def get_certificate(
 async def approve_certificate(
     cert_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_menu_permission("certificates")),
 ):
     """审批证书 (两级审批: pending→approved→active+cert gen)"""
 
@@ -504,7 +504,7 @@ async def reject_certificate(
     cert_id: str,
     data: CertificateReject,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_menu_permission("certificates")),
 ):
     """驳回证书申请"""
     if not await _can_first_approve(db, current_user) and not await _can_second_approve(db, current_user):
@@ -535,7 +535,7 @@ async def reject_certificate(
 async def revoke_certificate(
     cert_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_menu_permission("certificates")),
 ):
     """吊销证书"""
     if not await _can_first_approve(db, current_user) and not await _can_second_approve(db, current_user):
@@ -567,7 +567,7 @@ async def revoke_certificate(
 async def renew_certificate(
     cert_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_menu_permission("certificates")),
 ):
     """续期证书 (创建新的 pending 记录)"""
     result = await db.execute(
@@ -620,7 +620,7 @@ async def renew_certificate(
 async def download_certificate(
     cert_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_menu_permission("certificates")),
 ):
     """下载新版 license.lic；旧记录在迁移期内仍可下载原 ZIP。"""
     result = await db.execute(

@@ -304,6 +304,7 @@ import { ElMessage } from 'element-plus'
 import { getProjects, createProject, updateProject, getProjectFollowups, createFollowup, getProjectPhases, getProjectTasks, getFunnelStats, createPhase, createTask } from '@/api/project'
 import { getCustomers } from '@/api/customer'
 import { getContracts } from '@/api/contract'
+import { parseBackendDate, todayLocalDate } from '@/utils/datetime'
 
 const loading = ref(false)
 const creating = ref(false)
@@ -451,7 +452,7 @@ const handleAddFollowup = async () => {
   savingFollowup.value = true
   try {
     const data = { ...followupForm, project_id: detailProject.value.id }
-    if (!data.followup_date) data.followup_date = new Date().toISOString().split('T')[0]
+    if (!data.followup_date) data.followup_date = todayLocalDate()
     await createFollowup(detailProject.value.id, data)
     ElMessage.success('跟进记录已添加')
     showFollowupForm.value = false
@@ -504,14 +505,16 @@ const funnelColor = (status) => {
 
 const isStale = (p) => {
   if (!p.last_followup_at) return true
-  const last = new Date(p.last_followup_at)
+  const last = parseBackendDate(p.last_followup_at)
+  if (!last) return true
   const now = new Date()
   return (now - last) / (1000 * 60 * 60 * 24) > 7
 }
 
 const daysSinceFollowup = (p) => {
   if (!p.last_followup_at) return 99
-  const last = new Date(p.last_followup_at)
+  const last = parseBackendDate(p.last_followup_at)
+  if (!last) return 99
   const now = new Date()
   return Math.floor((now - last) / (1000 * 60 * 60 * 24))
 }
