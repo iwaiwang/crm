@@ -10,7 +10,6 @@ if sys.platform == 'win32':
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager
 import os
 
@@ -20,6 +19,7 @@ from app.middleware.audit import AuditMiddleware
 from app.models import contract_file
 from app.api import customers, contracts, invoices, receivables, products, projects, auth, dashboard, webhooks, document, incomes, expenses, settings as settings_api, users, reimbursements, suppliers, certificates
 from app.api.settings import init_default_settings
+from app.utils.upload_security import HardenedUploadsStaticFiles
 
 
 @asynccontextmanager
@@ -71,15 +71,16 @@ app.add_middleware(
 # 审计所有写操作（不记录请求体），失败不影响业务请求
 app.add_middleware(AuditMiddleware)
 
-# 挂载静态文件（头像、合同附件等）- 在 routes 之前
+# 挂载受加固保护的静态文件目录（头像、合同附件等）- 在 routes 之前
 upload_dir = settings.UPLOAD_DIR
 print(f"[DEBUG] UPLOAD_DIR: {upload_dir}")
 print(f"[DEBUG] UPLOAD_DIR exists: {os.path.exists(upload_dir)}")
-if os.path.exists(upload_dir):
-    app.mount("/uploads", StaticFiles(directory=upload_dir), name="uploads")
-    print(f"[DEBUG] Mounted /uploads at {upload_dir}")
-else:
-    print(f"[WARN] UPLOAD_DIR does not exist: {upload_dir}")
+app.mount(
+    "/uploads",
+    HardenedUploadsStaticFiles(directory_getter=lambda: settings.UPLOAD_DIR),
+    name="uploads",
+)
+print(f"[DEBUG] Mounted hardened /uploads at {upload_dir}")
 
 # 注册路由
 app.include_router(auth.router, prefix="/api/auth", tags=["认证"])

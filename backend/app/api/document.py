@@ -17,6 +17,7 @@ from app.services.ai_parser import ai_service
 from app.services.invoice_qr import recognize_invoice_from_qr
 from app.services.invoice_ocr import InvoiceOCR
 from app.config import settings
+from app.utils.upload_security import validate_document_upload
 
 router = APIRouter(prefix="/document", tags=["文档服务"])
 
@@ -32,16 +33,16 @@ MAX_FILE_SIZE = 50 * 1024 * 1024  # 50MB
 
 def ensure_upload_dirs():
     """确保上传目录存在"""
-    os.makedirs(UPLOAD_CONTRACT_DIR, exist_ok=True)
-    os.makedirs(UPLOAD_INVOICE_DIR, exist_ok=True)
+    os.makedirs(os.path.join(settings.UPLOAD_DIR, "contracts"), exist_ok=True)
+    os.makedirs(os.path.join(settings.UPLOAD_DIR, "invoices"), exist_ok=True)
 
 
 def get_upload_dir(doc_type: str) -> str:
     """根据类型获取上传目录"""
     if doc_type == "contract":
-        return UPLOAD_CONTRACT_DIR
+        return os.path.join(settings.UPLOAD_DIR, "contracts")
     elif doc_type == "invoice":
-        return UPLOAD_INVOICE_DIR
+        return os.path.join(settings.UPLOAD_DIR, "invoices")
     else:
         raise ValueError(f"不支持的文档类型：{doc_type}")
 
@@ -73,19 +74,15 @@ async def upload_document(
     if type not in ["contract", "invoice"]:
         raise HTTPException(status_code=400, detail="不支持的文档类型")
 
-    # 验证文件扩展名
-    ext = os.path.splitext(file.filename)[1].lower() if file.filename else ""
-    allowed_types = get_allowed_types(type)
-    if ext not in allowed_types:
-        raise HTTPException(
-            status_code=400,
-            detail=f"不支持的文件格式，允许：{', '.join(allowed_types)}"
-        )
-
-    # 验证文件大小
+    # 验证文件扩展名、大小与真实文件魔数
     content = await file.read()
-    if len(content) > MAX_FILE_SIZE:
-        raise HTTPException(status_code=400, detail="文件大小超过 10MB 限制")
+    allowed_types = get_allowed_types(type)
+    ext = validate_document_upload(
+        file.filename,
+        content,
+        allowed_extensions=allowed_types,
+        max_size=MAX_FILE_SIZE,
+    )
 
     # 生成文件名
     file_id = str(uuid.uuid4())

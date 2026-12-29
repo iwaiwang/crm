@@ -34,6 +34,7 @@ from app.schemas.contract import (
 )
 from app.services.ai_parser import ai_service
 from app.utils.helpers import clean_text, to_decimal, to_date
+from app.utils.upload_security import validate_document_upload
 
 router = APIRouter()
 
@@ -662,20 +663,20 @@ async def upload_contract_file(
     if not db_contract:
         raise HTTPException(status_code=404, detail="合同不存在")
 
+    content = await file.read()
+    ext = validate_document_upload(
+        file.filename,
+        content,
+        allowed_extensions=SUPPORTED_CONTRACT_EXTENSIONS,
+        max_size=settings.MAX_UPLOAD_SIZE,
+    )
+
     upload_dir = os.path.join(settings.UPLOAD_DIR, "contracts")
     os.makedirs(upload_dir, exist_ok=True)
-
-    ext = os.path.splitext(file.filename or "")[1].lower()
-    normalized_ext = ext.lstrip(".")
-    if normalized_ext not in SUPPORTED_CONTRACT_EXTENSIONS:
-        raise HTTPException(status_code=400, detail="不支持的合同文件类型")
 
     file_id = str(uuid.uuid4())
     filename = f"{file_id}{ext}"
     filepath = os.path.join(upload_dir, filename)
-    content = await file.read()
-    if len(content) > settings.MAX_UPLOAD_SIZE:
-        raise HTTPException(status_code=413, detail="文件超过大小限制")
     with open(filepath, "wb") as output:
         output.write(content)
 

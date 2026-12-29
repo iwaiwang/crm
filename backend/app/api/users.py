@@ -15,6 +15,7 @@ from app.schemas.user import AdminUserResponse, LoginLockResponse, UserResponse,
 from app.services.login_lock import LOCK_REASON, is_login_locked
 from app.services.refresh_tokens import revoke_all_user_refresh_tokens
 from app.utils.auth import get_password_hash, verify_password
+from app.utils.upload_security import validate_avatar_upload
 from app.config import settings
 
 router = APIRouter()
@@ -127,18 +128,18 @@ async def upload_avatar(
     current_user: User = Depends(get_current_user),
 ):
     """上传头像"""
+    content = await file.read()
+    ext = validate_avatar_upload(file.filename, content)
+
     # 创建上传目录
     upload_dir = os.path.join(settings.UPLOAD_DIR, "avatars")
     os.makedirs(upload_dir, exist_ok=True)
 
-    # 生成文件名
-    ext = os.path.splitext(file.filename)[1] if file.filename else ".jpg"
+    # 使用安全随机 UUID 与校验后的规范扩展名保存
     filename = f"{uuid.uuid4()}{ext}"
     filepath = os.path.join(upload_dir, filename)
 
-    # 保存文件
     with open(filepath, "wb") as f:
-        content = await file.read()
         f.write(content)
 
     # 更新用户头像
