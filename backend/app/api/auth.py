@@ -14,6 +14,10 @@ from app.schemas.user import (
     TwoFactorSetupResponse, TwoFactorVerifyRequest, TwoFactorDisableRequest,
     RefreshRequest, LogoutRequest,
 )
+from app.services.login_lock import (
+    begin_login_transaction, clear_login_failures, persist_login_failure,
+    reject_login_lock,
+)
 from app.services.refresh_tokens import (
     claim_refresh_token,
     find_refresh_token,
@@ -174,12 +178,19 @@ async def login(
     """用户登录"""
     scope = "login"
     enforce_rate_limit(request, scope, login_data.username)
+    await begin_login_transaction(db)
+    enforce_rate_limit(request, scope, login_data.username)
 
     result = await db.execute(select(User).where(User.username == login_data.username))
     user = result.scalar_one_or_none()
+    if user:
+        reject_login_lock(user)
 
     if not user or not verify_password(login_data.password, user.password_hash):
-        record_failure(request, scope, login_data.username)
+        if not user or user.is_active:
+            record_failure(request, scope, login_data.username)
+        if user and user.is_active:
+            await persist_login_failure(db, user)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="用户名或密码错误",
@@ -197,6 +208,7 @@ async def login(
             temp_token=_create_temp_token(user),
         )
 
+    clear_login_failures(user)
     return await _issue_tokens(db, user, twofa_verified=False, request=request)
 
 
@@ -207,6 +219,7 @@ async def refresh_access_token(
     db: AsyncSession = Depends(get_db),
 ):
     """用刷新令牌换取新的访问令牌；刷新令牌一次性使用并轮换。"""
+    await begin_login_transaction(db)
     row = await find_refresh_token(db, data.refresh_token)
     if not row:
         raise HTTPException(status_code=401, detail="刷新令牌无效")
@@ -229,6 +242,7 @@ async def refresh_access_token(
     user = await db.get(User, row.user_id)
     if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="用户不存在或已禁用")
+    reject_login_lock(user)
 
     if not await claim_refresh_token(db, row):
         # 并发轮换：另一个请求刚刚消费了同一个令牌
@@ -373,11 +387,14 @@ async def verify_2fa(
     payload = _verify_temp_token(data.token)
     user_id = payload["sub"]
     enforce_rate_limit(request, "2fa", user_id)
+    await begin_login_transaction(db)
+    enforce_rate_limit(request, "2fa", user_id)
 
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
     if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="用户不存在或已禁用")
+    reject_login_lock(user)
 
     if int(payload.get("token_version", 0)) != int(user.token_version or 0):
         raise HTTPException(status_code=401, detail="登录状态已失效，请重新登录")
@@ -387,9 +404,11 @@ async def verify_2fa(
 
     if not verify_totp_code(user.totp_secret, data.code):
         record_failure(request, "2fa", user_id)
+        await persist_login_failure(db, user)
         raise HTTPException(status_code=400, detail="验证码错误")
 
     clear_failures(request, "2fa", user_id)
+    clear_login_failures(user)
     return await _issue_tokens(db, user, twofa_verified=True, request=request)
 
 

@@ -63,6 +63,16 @@ class TokenResponse(BaseModel):
     temp_token: Optional[str] = None
 
 
+class LoginLockResponse(BaseModel):
+    reason: str
+    locked_at: datetime
+    locked_until: datetime
+
+
+class AdminUserResponse(UserResponse):
+    login_lock: Optional[LoginLockResponse] = None
+
+
 class LoginResponse(TokenResponse):
     pass
 

@@ -20,6 +20,9 @@ class User(Base):
         comment="角色",
     )
     is_active = Column(Boolean, default=True, comment="是否启用")
+    login_failure_count = Column(Integer, default=0)
+    login_locked_at = Column(DateTime)
+    login_locked_until = Column(DateTime)
     menu_permissions = Column(Text, default="[]", comment="菜单权限 JSON 数组")
     totp_secret = Column(String(32), nullable=True, comment="TOTP 密钥 (base32)")
     totp_enabled = Column(Boolean, default=False, comment="是否已开启两步验证")

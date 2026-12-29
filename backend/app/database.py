@@ -283,10 +283,10 @@ def _get_sqlite_type(col_type):
         return 'INTEGER'
     elif 'DECIMAL' in type_name or 'FLOAT' in type_name or 'NUMERIC' in type_name:
         return 'DECIMAL(15, 2)'
-    elif 'DATE' in type_name:
-        return 'DATE'
     elif 'DATETIME' in type_name or 'TIMESTAMP' in type_name:
         return 'DATETIME'
+    elif 'DATE' in type_name:
+        return 'DATE'
     elif 'TEXT' in type_name:
         return 'TEXT'
     elif 'BOOLEAN' in type_name or 'BOOL' in type_name:

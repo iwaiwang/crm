@@ -6,11 +6,13 @@ from typing import Optional, List
 import json
 import os
 import uuid
+from datetime import timezone
 
 from app.api.auth import get_admin_user, get_current_user
 from app.database import get_db
 from app.models.user import User
-from app.schemas.user import UserResponse, UserUpdate, UserCreate
+from app.schemas.user import AdminUserResponse, LoginLockResponse, UserResponse, UserUpdate, UserCreate
+from app.services.login_lock import LOCK_REASON, is_login_locked
 from app.services.refresh_tokens import revoke_all_user_refresh_tokens
 from app.utils.auth import get_password_hash, verify_password
 from app.config import settings
@@ -18,7 +20,18 @@ from app.config import settings
 router = APIRouter()
 
 
-@router.get("", response_model=List[UserResponse])
+def _admin_user_response(user: User) -> AdminUserResponse:
+    response = AdminUserResponse.model_validate(user)
+    if is_login_locked(user):
+        response.login_lock = LoginLockResponse(
+            reason=LOCK_REASON,
+            locked_at=user.login_locked_at.replace(tzinfo=timezone.utc),
+            locked_until=user.login_locked_until.replace(tzinfo=timezone.utc),
+        )
+    return response
+
+
+@router.get("", response_model=List[AdminUserResponse])
 async def get_users(
     admin: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db),
@@ -26,10 +39,10 @@ async def get_users(
     """获取所有用户列表（管理员）"""
     result = await db.execute(select(User).order_by(User.created_at.desc()))
     users = result.scalars().all()
-    return [UserResponse.model_validate(u) for u in users]
+    return [_admin_user_response(user) for user in users]
 
 
-@router.get("/{user_id}", response_model=UserResponse)
+@router.get("/{user_id}", response_model=AdminUserResponse)
 async def get_user(
     user_id: str,
     admin: User = Depends(get_admin_user),
@@ -42,7 +55,7 @@ async def get_user(
     if not user:
         raise HTTPException(status_code=404, detail="用户不存在")
 
-    return UserResponse.model_validate(user)
+    return _admin_user_response(user)
 
 
 @router.post("", response_model=UserResponse)

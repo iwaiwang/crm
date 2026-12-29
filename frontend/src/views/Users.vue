@@ -26,6 +26,16 @@
             </el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="登录冻结" min-width="255">
+          <template #default="{ row }">
+            <template v-if="row.login_lock">
+              <el-tag type="danger">自动冻结</el-tag>
+              <div>原因：{{ row.login_lock.reason }}</div>
+              <div>冻结时间：{{ formatDateTime(row.login_lock.locked_at) }}</div>
+              <div>预计解冻：{{ formatDateTime(row.login_lock.locked_until) }}</div>
+            </template>
+          </template>
+        </el-table-column>
         <el-table-column label="菜单权限" min-width="200">
           <template #default="{ row }">
             <el-tag v-for="menu in row.menu_permissions" :key="menu" size="small" style="margin-right: 5px">
@@ -114,6 +124,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { getUserList, updateUser, deleteUser, resetPassword, createUser } from '@/api/user'
+import { formatDateTime } from '@/utils/datetime'
 
 const loading = ref(false)
 const submitting = ref(false)

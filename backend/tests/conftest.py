@@ -16,7 +16,6 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.main import app
@@ -24,11 +23,9 @@ from app.utils.rate_limit import reset_rate_limits
 
 
 @pytest_asyncio.fixture
-async def db_session_maker():
+async def db_session_maker(tmp_path):
     engine = create_async_engine(
-        "sqlite+aiosqlite:///:memory:",
-        poolclass=StaticPool,
-        connect_args={"check_same_thread": False},
+        f"sqlite+aiosqlite:///{tmp_path / 'crm-test.db'}",
     )
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
